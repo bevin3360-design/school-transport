@@ -733,6 +733,10 @@ def parent_panel():
     if not session.get('parent_id'): return redirect('/')
     return render_template('parent.html')
 
+@app.route('/privacy')
+def privacy_page():
+    return render_template('privacy.html')
+
 # ════════════════════════════════════════
 # AUTH APIs
 # ════════════════════════════════════════
