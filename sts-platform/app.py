@@ -5,7 +5,6 @@ Payment: M-Pesa to 0753538323
 Trial: 30 days free per school
 """
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
-from flask_cors import CORS
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 from markupsafe import escape
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -200,7 +199,6 @@ else:
 
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
-CORS(app)
 db.init_app(app)
 
 # ── PAYMENT CONFIG ──────────────────────
@@ -1331,9 +1329,9 @@ def parent_track_bus():
         teacher = Teacher.query.filter_by(
             id=assignment.teacher_id, school_id=parent.school_id).first()
         if teacher:
+            # teaching_code is a login credential — never sent to parent sessions
             teacher_info = {
-                'name': teacher.name,
-                'teaching_code': teacher.teaching_code
+                'name': teacher.name
             }
 
     route = Route.query.filter_by(
@@ -1935,18 +1933,24 @@ def parent_register():
     child_name  = sanitize(data.get('child_name', ''))
     child_class = sanitize(data.get('child_class', ''))
 
+    if login_blocked('parent-register', phone):
+        return jsonify({'error': TOO_MANY_ATTEMPTS[0]}), 429
+
     if not all([school_code, name, phone, password]):
         return jsonify({'error': 'All fields required'}), 400
 
     school = School.query.filter_by(code=school_code).first()
     if not school:
+        record_login_failure('parent-register', phone)
         return jsonify({'error': 'School code not found'}), 404
 
     problem = password_error(password, phone)
     if problem:
+        record_login_failure('parent-register', phone)
         return jsonify({'error': problem}), 400
 
     if Parent.query.filter_by(phone=phone).first():
+        record_login_failure('parent-register', phone)
         return jsonify({'error': 'Phone number already registered'}), 400
 
     parent = Parent(
@@ -1959,6 +1963,7 @@ def parent_register():
     db.session.commit()
     log_action(school.id, 'system', 'self-register',
                f'Parent {name} self-registered')
+    clear_login_failures('parent-register', phone)
     return jsonify({'success': True,
                     'message': 'Registered! Ask your school admin to assign your route.'})
 
@@ -1976,13 +1981,18 @@ def register_school():
     admin_username = sanitize(data.get('admin_username',''))
     admin_password = data.get('admin_password','')
 
+    if login_blocked('school-register', code):
+        return jsonify({'error': TOO_MANY_ATTEMPTS[0]}), 429
+
     if not all([name, code, admin_username, admin_password]):
         return jsonify({'error': 'All fields required'}), 400
     if School.query.filter_by(code=code).first():
+        record_login_failure('school-register', code)
         return jsonify({'error': f'School code {code} already exists'}), 400
 
     problem = password_error(admin_password, admin_username)
     if problem:
+        record_login_failure('school-register', code)
         return jsonify({'error': problem}), 400
 
     trial_end = date.today() + timedelta(days=TRIAL_DAYS)
@@ -1997,6 +2007,7 @@ def register_school():
     db.session.add(admin)
     db.session.commit()
     log_action(school.id, 'system', 'registration', f'School {name} registered')
+    clear_login_failures('school-register', code)
     return jsonify({'success': True, 'school_id': school.id,
                     'trial_end': trial_end.isoformat(),
                     'message': f'Welcome! Your 30-day free trial starts today.'})
@@ -2688,6 +2699,16 @@ def security_headers(response):
     response.headers['X-Frame-Options'] = 'DENY'
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['X-XSS-Protection'] = '1; mode=block'
+    response.headers['Content-Security-Policy'] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://unpkg.com; "
+        "style-src 'self' 'unsafe-inline' https://unpkg.com; "
+        "img-src 'self' data: blob: https://*.tile.openstreetmap.org; "
+        "font-src 'self' data:; "
+        "connect-src 'self'; "
+        "object-src 'none'; frame-ancestors 'none'; "
+        "base-uri 'self'; form-action 'self'"
+    )
     return response
 
 def migrate_location_history_schema(engine):

@@ -21,8 +21,13 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 | Item | Verdict | Evidence |
 | --- | --- | --- |
 | School isolation | PASS | Every school-scoped query filters by school; cross-school probes in `tests/test_school_isolation.py` |
-| Auth hardening | PASS | Phone + OTP; login throttling (`test_login_throttle.py`); password policy (`test_password_policy.py`); no insecure secret fallback when hosted (`sts-platform/app.py` bootstrap, `test_bootstrap_security.py`) |
+| Auth hardening | PASS | Password/passcode login for all roles + super-admin TOTP 2FA (`test_super_2fa.py`); login throttling per username/school-code (in-memory, single worker) and — added 2026-12-04 — registration throttling on `/api/parent/register`, `/api/register` and both ride auth endpoints (`test_login_throttle.py`, `test_shield_hardening.py`); password policy (`test_password_policy.py`); no insecure secret fallback when hosted (`sts-platform/app.py` bootstrap, `test_bootstrap_security.py`). Note: login is NOT phone+OTP — passcode/password only |
 | CSRF + super-admin 2FA | PASS | `tests/test_csrf.py`, `tests/test_super_2fa.py` |
+| Credential minimisation | PASS | Teacher `teaching_code` (a login credential) removed from the parent `track-bus` payload and parent UI 2026-12-04; regression test asserts the code never appears in the parent response (`tests/test_shield_hardening.py`) |
+| Headers + CORS scope | PASS | CSP added via `security_headers` (default-src 'self'; unpkg Leaflet + OSM tiles allowlisted; frame-ancestors none; form-action 'self'); wildcard `CORS(app)` removed and flask-cors dropped from requirements — no `Access-Control-Allow-Origin` on any response (test) |
+| Location retention enforcement | NOT VERIFIED | 90-day GPS policy configured but cleanup defaults OFF (`GPS_HISTORY_CLEANUP_ENABLED=0`) and no scheduler wired on Render; `scripts/cleanup_gps_history.py` exists — enabling it deletes live rows: owner decision |
+| Teacher passcode storage | FAIL (known) | `Teacher.passcode` is plaintext-capable `String(20)` compared via `compare_digest` fallback (`sts-platform/app.py:871-875`, model :278); fix = hash on set + verify-with-fallback migration — pending owner go-ahead |
+| Admin username uniqueness | FAIL (known) | `SchoolAdmin.username` has no unique constraint (app.py:266) while `admin_login` takes `.first()` (:777) — a duplicate across schools can shadow the later account; fix needs a duplicate scan + migration — pending owner go-ahead |
 | Location minimisation | PASS (by design) | GPS is collected from driver sessions on active trips only; parent/teacher locations never stored (`tests/test_driver_location_updates.py`, `test_gps_history.py`) |
 | Privacy policy live | PASS | `/privacy` deployed 2026-12-04 (commit `5c71f22`), linked from landing footer; noindex |
 | No secrets in repo | PASS | CI secret scan added 2026-12-04 (validated zero hits on tracked files); `.env` untracked |

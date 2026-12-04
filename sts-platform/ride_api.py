@@ -5,6 +5,8 @@ import math
 import os
 import re
 import secrets
+import threading
+import time
 import uuid
 from datetime import date
 from functools import wraps
@@ -22,6 +24,44 @@ RIDE_SETTING_LIMITS = {
     'offer_timeout_seconds': (10, 120, 30),
     'max_driver_offers': (1, 25, 10)
 }
+
+_AUTH_WINDOW = 15 * 60
+_AUTH_LIMIT = 8
+_auth_attempts = {}
+_auth_attempts_lock = threading.Lock()
+
+
+def _auth_blocked(scope, identifier):
+    key = (scope, str(identifier or '').strip().lower())
+    if not key[1]:
+        return False
+    cutoff = time.monotonic() - _AUTH_WINDOW
+    with _auth_attempts_lock:
+        hits = [t for t in _auth_attempts.get(key, []) if t > cutoff]
+        if hits:
+            _auth_attempts[key] = hits
+        else:
+            _auth_attempts.pop(key, None)
+        return len(hits) >= _AUTH_LIMIT
+
+
+def _auth_record_failure(scope, identifier):
+    key = (scope, str(identifier or '').strip().lower())
+    if not key[1]:
+        return
+    now = time.monotonic()
+    with _auth_attempts_lock:
+        hits = [t for t in _auth_attempts.get(key, []) if t > now - _AUTH_WINDOW]
+        hits.append(now)
+        _auth_attempts[key] = hits
+
+
+def _auth_clear_failures(scope, identifier):
+    with _auth_attempts_lock:
+        _auth_attempts.pop((scope, str(identifier or '').strip().lower()), None)
+
+
+_AUTH_TOO_MANY = ({'error': 'Too many failed attempts. Try again in 15 minutes.'}, 429)
 
 
 def ride_hailing_enabled():
@@ -237,6 +277,8 @@ def register_ride_account():
     name = str(data.get('full_name', '')).strip()
     phone = str(data.get('phone_e164', '')).strip()
     password = data.get('password', '')
+    if _auth_blocked('ride-register', phone):
+        return _AUTH_TOO_MANY
     if role not in ('rider', 'driver'):
         return jsonify({'error': 'Role must be rider or driver'}), 400
     if not name or len(name) > 160 or not re.fullmatch(r'\+[1-9]\d{7,14}', phone):
@@ -272,6 +314,7 @@ def register_ride_account():
                     VALUES (:user_id, 'not_started', 'Driver account created')
                 '''), {'user_id': user_id})
     except IntegrityError:
+        _auth_record_failure('ride-register', phone)
         return jsonify({'error': 'That phone number is already registered'}), 409
 
     session.clear()
@@ -291,7 +334,10 @@ def login_ride_account():
     data = _json_body()
     phone = str(data.get('phone_e164', '')).strip()
     password = data.get('password', '')
+    if _auth_blocked('ride-login', phone):
+        return _AUTH_TOO_MANY
     if not isinstance(password, str) or len(password) > 256:
+        _auth_record_failure('ride-login', phone)
         return jsonify({'error': 'Invalid credentials or inactive account'}), 401
     with db.engine.connect() as connection:
         account = connection.execute(text('''
@@ -302,7 +348,9 @@ def login_ride_account():
     if (not account or account['status'] != 'active'
             or not account['password_hash']
             or not check_password_hash(account['password_hash'], password)):
+        _auth_record_failure('ride-login', phone)
         return jsonify({'error': 'Invalid credentials or inactive account'}), 401
+    _auth_clear_failures('ride-login', phone)
     with db.engine.begin() as connection:
         connection.execute(text('''
             UPDATE ride_hailing.users SET last_login_at = now() WHERE id = :user_id
