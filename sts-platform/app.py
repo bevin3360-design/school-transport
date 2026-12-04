@@ -14,6 +14,7 @@ import math
 import os, re, hmac, json, secrets, threading, time
 import pyotp
 from sqlalchemy import inspect, text
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from extensions import db
 
@@ -66,6 +67,9 @@ app.config.update(
     GPS_PHONE_QUEUE_ENABLED=os.environ.get(
         'GPS_PHONE_QUEUE_ENABLED', '1'
     ).strip().lower() not in ('0', 'false', 'off'),
+    PERSISTENT_LOGIN_THROTTLE=os.environ.get(
+        'DISABLE_PERSISTENT_LOGIN_THROTTLE', ''
+    ).strip().lower() not in ('1', 'true', 'on'),
 )
 if not (
     0 < app.config['GPS_LIVE_MAX_AGE_SECONDS']
@@ -192,6 +196,13 @@ if DATABASE_URL:
         app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
             'connect_args': {'options': '-csearch_path=public,ride_hailing'},
             'pool_pre_ping': True,
+        }
+    elif ':memory:' in DATABASE_URL:
+        # Every SQLite :memory: connection is a separate database; a shared
+        # pool keeps the whole process on one in-memory DB.
+        app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+            'poolclass': StaticPool,
+            'connect_args': {'check_same_thread': False},
         }
 else:
     # No DATABASE_URL — use SQLite (works on Render free tier too)
@@ -482,27 +493,72 @@ def password_error(password, username=''):
 
 LOGIN_ATTEMPT_WINDOW = 15 * 60
 LOGIN_ATTEMPT_LIMIT = 8
+
+class AuthState(db.Model):
+    """Login-failure windows that survive a process restart (Render free
+    tier restarts often, and a volatile counter lets an attacker reset it)."""
+    key = db.Column(db.String(200), primary_key=True)
+    failures = db.Column(db.Text, nullable=False, default='')
+
+def _state_key(key):
+    return f'{key[0]}|{key[1]}'[:200]
+
+def _parse_failures(raw):
+    out = []
+    for chunk in (raw or '').split(','):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        try:
+            out.append(float(chunk))
+        except ValueError:
+            pass
+    return out
+
 _login_attempts = {}
 _login_attempts_lock = threading.Lock()
 
-def login_blocked(scope, identifier):
-    key = (scope, str(identifier).strip().lower())
-    if not key[1]:
-        return False
-    cutoff = time.monotonic() - LOGIN_ATTEMPT_WINDOW
+def _throttle_attempts(key):
+    """Failure timestamps inside the window, taking whichever store — the
+    in-process cache or the durable auth_state row — has the longer history
+    (both record the same sequence, so the longer one is the truth; set-union
+    would collapse same-clock-tick attempts)."""
+    cutoff = time.time() - LOGIN_ATTEMPT_WINDOW
     with _login_attempts_lock:
         attempts = [t for t in _login_attempts.get(key, []) if t > cutoff]
         if attempts:
             _login_attempts[key] = attempts
         else:
             _login_attempts.pop(key, None)
-        return len(attempts) >= LOGIN_ATTEMPT_LIMIT
+    if not app.config.get('PERSISTENT_LOGIN_THROTTLE'):
+        return attempts
+    try:
+        row = db.session.get(AuthState, _state_key(key))
+    except RuntimeError:
+        return attempts  # no app context (test harness): memory only
+    except SQLAlchemyError:
+        db.session.rollback()
+        return attempts
+    if not row:
+        return attempts
+    stored = [t for t in _parse_failures(row.failures) if t > cutoff]
+    if len(stored) > len(attempts):
+        with _login_attempts_lock:
+            _login_attempts[key] = stored
+        return stored
+    return attempts
+
+def login_blocked(scope, identifier):
+    key = (scope, str(identifier).strip().lower())
+    if not key[1]:
+        return False
+    return len(_throttle_attempts(key)) >= LOGIN_ATTEMPT_LIMIT
 
 def record_login_failure(scope, identifier):
     key = (scope, str(identifier).strip().lower())
     if not key[1]:
         return
-    now = time.monotonic()
+    now = time.time()
     with _login_attempts_lock:
         attempts = [t for t in _login_attempts.get(key, []) if t > now - LOGIN_ATTEMPT_WINDOW]
         attempts.append(now)
@@ -511,10 +567,37 @@ def record_login_failure(scope, identifier):
             cutoff = now - LOGIN_ATTEMPT_WINDOW
             for k in [k for k, v in _login_attempts.items() if not v or v[-1] <= cutoff]:
                 _login_attempts.pop(k, None)
+    if app.config.get('PERSISTENT_LOGIN_THROTTLE'):
+        try:
+            skey = _state_key(key)
+            row = db.session.get(AuthState, skey)
+            stored = [t for t in _parse_failures(row.failures if row else '') if t > now - LOGIN_ATTEMPT_WINDOW]
+            stored.append(now)
+            payload = ','.join(repr(t) for t in sorted(stored))
+            if row:
+                row.failures = payload
+            else:
+                db.session.add(AuthState(key=skey, failures=payload))
+            db.session.commit()
+        except RuntimeError:
+            pass  # no app context (test harness): memory only
+        except SQLAlchemyError:
+            db.session.rollback()
 
 def clear_login_failures(scope, identifier):
+    key = (scope, str(identifier).strip().lower())
     with _login_attempts_lock:
-        _login_attempts.pop((scope, str(identifier).strip().lower()), None)
+        _login_attempts.pop(key, None)
+    if app.config.get('PERSISTENT_LOGIN_THROTTLE'):
+        try:
+            row = db.session.get(AuthState, _state_key(key))
+            if row:
+                db.session.delete(row)
+                db.session.commit()
+        except RuntimeError:
+            pass  # no app context (test harness): memory only
+        except SQLAlchemyError:
+            db.session.rollback()
 
 TOO_MANY_ATTEMPTS = ('Too many failed attempts. Try again in 15 minutes.', 429)
 

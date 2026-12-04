@@ -41,6 +41,7 @@ store identity files in the application database.
 | `SUPER_REQUIRE_2FA` | Defaults to on when hosted: a super-admin login without an enrolled authenticator is restricted to the 2FA setup endpoints until enrolled. `0` restores optional 2FA. |
 | `GPS_HISTORY_CLEANUP_ENABLED` | Defaults to on when hosted: background thread deletes GPS history older than the retention window every 24 h. `0` disables. |
 | `ALERT_WEBHOOK_URL` | Optional Slack-compatible webhook; when set, unhandled 500s, cleanup failures and 2FA enable/disable events post an alert (deduped 5 min per title). |
+| `DISABLE_PERSISTENT_LOGIN_THROTTLE` | Testing only: `1` keeps the login failure counter in memory instead of persisting it in the `auth_state` table (where it survives restarts). Never set on a hosted deployment. |
 
 ### Recovering the platform super-admin password
 

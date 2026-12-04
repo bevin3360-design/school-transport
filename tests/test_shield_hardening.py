@@ -7,8 +7,8 @@ import pyotp
 from werkzeug.security import check_password_hash
 
 from app import (
-    Driver, DutyAssignment, HASH_PREFIXES, LocationHistory, Parent, Route,
-    School, SchoolAdmin, SuperAdmin, Teacher, app, db, _login_attempts,
+    AuthState, Driver, DutyAssignment, HASH_PREFIXES, LocationHistory, Parent,
+    Route, School, SchoolAdmin, SuperAdmin, Teacher, app, db, _login_attempts,
 )
 from datetime import date, datetime, timedelta
 
@@ -95,6 +95,50 @@ class ShieldHardeningTests(unittest.TestCase):
     def test_throttle_state_is_cleared_between_tests(self):
         self.assertFalse(_login_attempts,
                          'shared throttle dict must start empty each test')
+
+    def _fail_teacher_logins(self, count, user_agent):
+        for _ in range(count):
+            r = self.client.post('/api/teacher/login', json={
+                'school_code': 'SHD', 'teaching_code': 'SECRET-CODE-1',
+                'passcode': '0000'},
+                headers={'User-Agent': user_agent})
+            self.assertEqual(r.status_code, 401)
+
+    def test_teacher_throttle_survives_client_switch(self):
+        self._fail_teacher_logins(8, 'attacker-device')
+        good = self.client.post('/api/teacher/login', json={
+            'school_code': 'SHD', 'teaching_code': 'SECRET-CODE-1',
+            'passcode': '9999'}, headers={'User-Agent': 'victim-device'})
+        self.assertEqual(good.status_code, 429)
+
+    def test_login_throttle_persists_across_restart(self):
+        self._fail_teacher_logins(8, 'attacker-device')
+        _login_attempts.clear()  # simulate the process restarting
+        good = self.client.post('/api/teacher/login', json={
+            'school_code': 'SHD', 'teaching_code': 'SECRET-CODE-1',
+            'passcode': '9999'}, headers={'User-Agent': 'victim-device'})
+        self.assertEqual(good.status_code, 429)
+
+    def test_successful_login_clears_persisted_throttle(self):
+        self._fail_teacher_logins(3, 'device-x')
+        with app.app_context():
+            self.assertIsNotNone(AuthState.query.get('teacher|shd:secret-code-1'))
+        ok = self.client.post('/api/teacher/login', json={
+            'school_code': 'SHD', 'teaching_code': 'SECRET-CODE-1',
+            'passcode': '9999'}, headers={'User-Agent': 'device-x'})
+        self.assertEqual(ok.status_code, 200)
+        with app.app_context():
+            self.assertIsNone(AuthState.query.get('teacher|shd:secret-code-1'))
+        self.assertFalse(_login_attempts)
+
+    def test_throttle_persistence_can_be_disabled_for_tests(self):
+        app.config['PERSISTENT_LOGIN_THROTTLE'] = False
+        try:
+            self._fail_teacher_logins(2, 'device-y')
+            with app.app_context():
+                self.assertEqual(AuthState.query.count(), 0)
+        finally:
+            app.config['PERSISTENT_LOGIN_THROTTLE'] = True
 
     def test_legacy_plaintext_passcode_upgraded_on_login(self):
         r = self.client.post('/api/teacher/login', json={
