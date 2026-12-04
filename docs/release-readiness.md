@@ -34,7 +34,7 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 | Automated tests | PASS | `python -m pytest tests -q` → 111 passed + 23 subtests, hermetic in-memory SQLite |
 | CI enforced | PASS | `.github/workflows/ci.yml` (Python 3.12, pinned deps, pytest + secret scan) first run green 2026-12-04, Actions run 47319052943 |
 | Dependency pinning | PASS | `sts-platform/requirements.txt` fully `==` pinned |
-| Load behavior | NOT VERIFIED | No capacity benchmark recorded (free-tier Postgres untested at multi-school scale) |
+| Load behavior | PASS (DB tier) | 2026-12-04 synthetic multi-school benchmark (`scripts/lab_capacity_seed.sql` + `lab_capacity_bench.sql`) on an isolated `sts_scratch` database restored from the 2026-12-04 production dump: 100 schools / 2,000 teachers / 20,000 parents / 2.4 M GPS rows. p50/p95 server-side: admin login 0.011/0.028 ms · dashboard 0.069/0.088 ms · GPS freshness per school 3.1/4.1 ms (heaviest) · parent 60-point trail 0.013/0.044 ms · roster 90-day 0.014/0.049 ms · route fan-out 1.1/1.4 ms · GPS insert 0.014/0.043 ms. Caveats: single session, warm cache, excludes network RTT (~50–100 ms per request from Kenya dominates perceived latency) and concurrent HTTP load; app tier covered separately by fee's 25,000-learner capacity doc |
 | Error alerting | NOT VERIFIED | No webhook/email alerting on failures yet |
 
 ## 4. Operations
@@ -59,5 +59,6 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 
 Pilot tier is met on security and quality evidence (CI first run green 2026-12-04).
 Production tier is blocked on: a backup copy on separate physical media (mirrors today
-cover same-laptop volumes), a capacity test at multi-school scale, alerting, and a
-completed school pilot. Close each item here with a date and evidence reference.
+cover same-laptop volumes), alerting, a completed school pilot, and (recommended during
+pilot) a concurrent-request test — the 2026-12-04 DB-tier benchmark already passed at
+100-school scale. Close each item here with a date and evidence reference.
