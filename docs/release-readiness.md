@@ -31,7 +31,7 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 | Item | Verdict | Evidence |
 | --- | --- | --- |
 | Automated tests | PASS | `python -m pytest tests -q` → 111 passed + 23 subtests, hermetic in-memory SQLite |
-| CI enforced | PASS (pending first run) | `.github/workflows/ci.yml` (Python 3.12, pinned deps, pytest + secret scan); confirm green run after push |
+| CI enforced | PASS | `.github/workflows/ci.yml` (Python 3.12, pinned deps, pytest + secret scan) first run green 2026-12-04, Actions run 47319052943 |
 | Dependency pinning | PASS | `sts-platform/requirements.txt` fully `==` pinned |
 | Load behavior | NOT VERIFIED | No capacity benchmark recorded (free-tier Postgres untested at multi-school scale) |
 | Error alerting | NOT VERIFIED | No webhook/email alerting on failures yet |
@@ -56,7 +56,7 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 
 ## Verdict
 
-Pilot tier is met on security and quality evidence once the CI first run is green.
+Pilot tier is met on security and quality evidence (CI first run green 2026-12-04).
 Production tier is blocked on: backup/restore drill, a capacity test at multi-school
 scale, alerting, and a completed school pilot. Close each item here with a date and
 evidence reference.
