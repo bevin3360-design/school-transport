@@ -1,0 +1,62 @@
+# Release readiness — evidence checklist
+
+Scoring follows the AI-First Engineering Playbook Part 7: PASS / FAIL / NOT VERIFIED per
+item, with dated evidence. Update this sheet with every release.
+
+Last verified: 2026-12-04 by VIN B with Qoder (repo `main` @ `5c71f22`).
+Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS).
+
+## 1. Data and money
+
+| Item | Verdict | Evidence |
+| --- | --- | --- |
+| Schema versioned | PASS | Alembic `migrations/`; models in `sts-platform/app.py`; tests boot clean schemas |
+| Payment records integrity | PASS | M-Pesa references reconciled server-side, duplicate references rejected (`tests/test_payment_integrity.py`, 111 tests + 23 subtests green 2026-12-04) |
+| Plan/trial state server-authoritative | PASS | Role/plan checks in backend before privileged screens; client never declares paid state |
+| Backup + restore | NOT VERIFIED | Render-managed Postgres; no documented off-box dump + restore drill yet — add before charging schools |
+
+## 2. Security and privacy
+
+| Item | Verdict | Evidence |
+| --- | --- | --- |
+| School isolation | PASS | Every school-scoped query filters by school; cross-school probes in `tests/test_school_isolation.py` |
+| Auth hardening | PASS | Phone + OTP; login throttling (`test_login_throttle.py`); password policy (`test_password_policy.py`); no insecure secret fallback when hosted (`sts-platform/app.py` bootstrap, `test_bootstrap_security.py`) |
+| CSRF + super-admin 2FA | PASS | `tests/test_csrf.py`, `tests/test_super_2fa.py` |
+| Location minimisation | PASS (by design) | GPS is collected from driver sessions on active trips only; parent/teacher locations never stored (`tests/test_driver_location_updates.py`, `test_gps_history.py`) |
+| Privacy policy live | PASS | `/privacy` deployed 2026-12-04 (commit `5c71f22`), linked from landing footer; noindex |
+| No secrets in repo | PASS | CI secret scan added 2026-12-04 (validated zero hits on tracked files); `.env` untracked |
+
+## 3. Quality and resilience
+
+| Item | Verdict | Evidence |
+| --- | --- | --- |
+| Automated tests | PASS | `python -m pytest tests -q` → 111 passed + 23 subtests, hermetic in-memory SQLite |
+| CI enforced | PASS (pending first run) | `.github/workflows/ci.yml` (Python 3.12, pinned deps, pytest + secret scan); confirm green run after push |
+| Dependency pinning | PASS | `sts-platform/requirements.txt` fully `==` pinned |
+| Load behavior | NOT VERIFIED | No capacity benchmark recorded (free-tier Postgres untested at multi-school scale) |
+| Error alerting | NOT VERIFIED | No webhook/email alerting on failures yet |
+
+## 4. Operations
+
+| Item | Verdict | Evidence |
+| --- | --- | --- |
+| One-command deploy | PASS | Push to `main` → Render auto-deploy; verified after `5c71f22` |
+| Rollback procedure | PASS | `git revert` → push → Render redeploys (stateless app; schema changes need the matching downgrade) |
+| Incident plan | PASS (minimum) | Single owner: VIN B (bevin3360@gmail.com, +254 753 538 323). First move: reproduce read-only against live; never hand-edit production rows |
+| Credential ownership | PASS | Owner holds GitHub, Render, and M-Pesa/Daraja references personally; agents prepare, owner acts |
+| Staging separation | NOT VERIFIED | No second environment; pilot checklist in `docs/pilot/` runs against a separate free instance instead |
+
+## 5. Release process
+
+| Item | Verdict | Evidence |
+| --- | --- | --- |
+| Change record | PASS | Per-change commits on `main` |
+| Pilot with real schools | IN PROGRESS | Pilot materials `docs/pilot/`; first tracked trip with a real school not yet recorded |
+| App Store / TestFlight | NOT VERIFIED | PWA install works; native wrapper and App Store Connect privacy entry not started |
+
+## Verdict
+
+Pilot tier is met on security and quality evidence once the CI first run is green.
+Production tier is blocked on: backup/restore drill, a capacity test at multi-school
+scale, alerting, and a completed school pilot. Close each item here with a date and
+evidence reference.

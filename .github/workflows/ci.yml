@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No credential patterns in tracked files
+        run: |
+          set -euo pipefail
+          P='(rnd_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|postgres(ql)?://[^:/@[:space:]]+:[^@[:space:]]{16,}@)'
+          hits="$(git ls-files -z | xargs -0 grep -lE "$P" 2>/dev/null || true)"
+          if [ -n "$hits" ]; then
+            echo "FAIL: tracked files contain credential-looking strings:"
+            echo "$hits"
+            exit 1
+          fi
+      - name: .env files are never committed
+        run: |
+          set -euo pipefail
+          tracked="$(git ls-files | grep -E '^\.env($|\.)' | grep -v '^\.env\.example$' || true)"
+          if [ -n "$tracked" ]; then
+            echo "FAIL: env files must stay untracked: $tracked"
+            exit 1
+          fi
+
+  test:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Africa/Nairobi
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install the deployed app's pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r sts-platform/requirements.txt pytest
+      - name: Test suite (in-memory SQLite, hermetic)
+        run: python -m pytest tests -q
