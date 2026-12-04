@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 
-SCHEMA_PATH = Path(__file__).resolve().parents[1] / 'migrations' / '001_ride_hailing_schema.sql'
+SCHEMA_PATH = Path(__file__).resolve().parents[1] / 'sts-platform' / 'migrations' / '001_ride_hailing_schema.sql'
 EXPECTED_TABLES = {
     'users', 'otp_codes', 'devices', 'sessions', 'rider_profiles',
     'emergency_contacts', 'saved_places', 'driver_profiles', 'driver_documents',

@@ -36,7 +36,7 @@ store identity files in the application database.
 | `SECRET_KEY` | Required in production. The app refuses to start without it instead of using the old fallback key. |
 | `DATABASE_URL` | PostgreSQL 15+ with PostGIS for ride-hailing; omit to run the school app on SQLite. |
 | `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD` | Optional first-boot super-admin bootstrap (password at least 12 characters). No default account is created. |
-| `STS_COOKIE_SECURE` | `1` or `0` to force secure cookies; defaults to on for Railway and Render. |
+| `STS_COOKIE_SECURE` | `1` or `0` to force secure cookies; defaults to on when hosted. |
 | `RIDE_HAILING_ENABLED` | `1` enables the ride-hailing module; any other value keeps it off. |
 
 ### Recovering the platform super-admin password
@@ -70,15 +70,6 @@ and wait for the follow-up deploy. The app never logs the value. See
 for the interactive alternative.
 
 ## Deploying
-
-### Railway
-1. Create a Railway project and add a PostgreSQL 15+ database with PostGIS available.
-2. Set `DATABASE_URL`, `SECRET_KEY`, and, on first boot, the super-admin bootstrap variables.
-3. Connect the repository. Either the repository root or `sts-platform` works as the service
-   root; both `railway.toml` files point at the same start script.
-4. Leave `RIDE_HAILING_ENABLED` unset until the Phase 7 checks pass.
-5. The start script applies the ride schema when `DATABASE_URL` is PostgreSQL, initializes
-   the app database once, then starts Gunicorn on `$PORT`.
 
 ### Render
 1. Create an account at https://render.com and push this repository to GitHub.

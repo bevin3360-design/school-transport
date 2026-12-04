@@ -21,7 +21,7 @@ loads it; stale root copies of modules are not what runs — never "fix" those i
 | Run locally | `python start.py` (env: `SECRET_KEY`, optional `DATABASE_URL`) |
 | Test suite | `python -m pytest tests -q` — hermetic, in-memory SQLite |
 | Migrations | `flask db migrate/upgrade` in `migrations/` (Alembic) |
-| Production | gunicorn via `Procfile` / `render.yaml` |
+| Production | Render blueprint `render.yaml` → `sts-platform/scripts/start_railway.py` (gunicorn) |
 
 `python -m pytest tests -q` must be green before any commit. CI
 (`.github/workflows/ci.yml`) runs it plus a secret scan.
@@ -60,7 +60,9 @@ loads it; stale root copies of modules are not what runs — never "fix" those i
 - `tests/` — pytest suites; `conftest.py` points imports at `sts-platform/`.
 - `deploy/` — operational docs and tooling (`deploy/oracle/` covers the live-data audit).
 - `docs/` — pilot materials and `docs/release-readiness.md` (update it with every release).
-- Root `app.py`, `Procfile`, `render.yaml`, `railway.toml` — entry shim and host config.
+- Root `app.py` — guarded compatibility shim (loads the deployed app; proven by `tests/test_root_entrypoint.py`).
+- Root `render.yaml` — the live Render blueprint (rootDir `sts-platform`). There is deliberately ONE copy of all app code: `sts-platform/`.
+- Root `scripts/backup_production.py` / `restore_backup.py` — the scheduled local backup tooling (README).
 
 ## Communication
 
