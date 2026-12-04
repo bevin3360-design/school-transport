@@ -14,7 +14,7 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 | Payment records integrity | PASS | M-Pesa references reconciled server-side, duplicate references rejected (`tests/test_payment_integrity.py`, 111 tests + 23 subtests green 2026-12-04) |
 | Plan/trial state server-authoritative | PASS | Role/plan checks in backend before privileged screens; client never declares paid state |
 | Backup + restore drill | PASS | `scripts/backup_production.py` run 2026-11-21 and 2026-11-23: encrypted dumps + SHA-256 sidecars + git bundle in `C:\Users\bevin\sts-backups\` (`sts-neon-20261123T184445.dump.gpg`); restore drill into a scratch database recorded `identical: true` (`restore-drill-neon-20261123T184445.json`) |
-| Backup schedule + freshness | NOT VERIFIED | No "STS backup" Windows scheduled task registered; newest copy is 2026-11-23 — schedule the daily job (README §Backups) and copy dumps to a second offline medium before production |
+| Backup schedule + freshness | PASS | Windows scheduled task "STS backup" (daily 20:00, wrapper `C:\Users\bevin\sts-backups\run_sts_backup.cmd`, allows battery start) verified by manual trigger 2026-12-04: task itself wrote `sts-20261204T174833.dump.gpg`; fresh dumps also taken 2026-12-04 (405 TOC entries, SHA-256 sidecars). Still open: copy dumps to a second offline medium |
 
 ## 2. Security and privacy
 
@@ -58,6 +58,7 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 ## Verdict
 
 Pilot tier is met on security and quality evidence (CI first run green 2026-12-04).
-Production tier is blocked on: a scheduled + fresh backup copy (drill itself passed
-2026-11-23), a capacity test at multi-school scale, alerting, and a completed school
-pilot. Close each item here with a date and evidence reference.
+Production tier is blocked on: copying encrypted dumps to a second offline medium
+(backup itself is scheduled + fresh since 2026-12-04), a capacity test at multi-school
+scale, alerting, and a completed school pilot. Close each item here with a date and
+evidence reference.
