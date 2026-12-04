@@ -58,7 +58,10 @@ app.config.update(
         os.environ.get('GPS_HISTORY_RETENTION_DAYS', '90')
     ),
     GPS_HISTORY_CLEANUP_ENABLED=os.environ.get(
-        'GPS_HISTORY_CLEANUP_ENABLED', '0'
+        'GPS_HISTORY_CLEANUP_ENABLED', '1' if IS_HOSTED else '0'
+    ).strip().lower() not in ('0', 'false', 'off'),
+    SUPER_REQUIRE_2FA=os.environ.get(
+        'SUPER_REQUIRE_2FA', '1' if IS_HOSTED else '0'
     ).strip().lower() not in ('0', 'false', 'off'),
     GPS_PHONE_QUEUE_ENABLED=os.environ.get(
         'GPS_PHONE_QUEUE_ENABLED', '1'
@@ -261,7 +264,7 @@ class School(db.Model):
 class SchoolAdmin(db.Model):
     id            = db.Column(db.Integer, primary_key=True)
     school_id     = db.Column(db.Integer, db.ForeignKey('school.id'), nullable=False)
-    username      = db.Column(db.String(80), nullable=False)
+    username      = db.Column(db.String(80), nullable=False, unique=True)
     password_hash = db.Column(db.String(200), nullable=False)
     role          = db.Column(db.String(50), default='coordinator')
     school        = db.relationship('School', backref='admins')
@@ -274,7 +277,7 @@ class Teacher(db.Model):
     school_id     = db.Column(db.Integer, db.ForeignKey('school.id'), nullable=False)
     name          = db.Column(db.String(120), nullable=False)
     teaching_code = db.Column(db.String(20), nullable=False)
-    passcode      = db.Column(db.String(20), nullable=False)
+    passcode      = db.Column(db.String(256), nullable=False)
     active        = db.Column(db.Boolean, default=True)
     authorised    = db.Column(db.Boolean, default=False)
     school        = db.relationship('School', backref='teachers')
@@ -515,6 +518,41 @@ def clear_login_failures(scope, identifier):
 
 TOO_MANY_ATTEMPTS = ('Too many failed attempts. Try again in 15 minutes.', 429)
 
+# ----------------------------------------
+# OPERATOR ALERTS (ALERT_WEBHOOK_URL)
+# ----------------------------------------
+_alert_last_sent = {}
+_alert_lock = threading.Lock()
+
+def send_alert(title, body=''):
+    """POST a short alert to ALERT_WEBHOOK_URL (Slack-compatible). Never raises."""
+    webhook = os.environ.get('ALERT_WEBHOOK_URL', '').strip()
+    if not webhook:
+        return False
+    now = time.time()
+    with _alert_lock:
+        if now - _alert_last_sent.get(title, 0) < 300:
+            return False
+        _alert_last_sent[title] = now
+    payload = json.dumps({'text': f'{title}\n{body}'.strip()}).encode('utf-8')
+
+    def _post():
+        try:
+            from urllib.request import Request, urlopen
+            req = Request(webhook, data=payload,
+                          headers={'Content-Type': 'application/json'})
+            urlopen(req, timeout=5).close()
+        except Exception:
+            pass
+
+    threading.Thread(target=_post, daemon=True).start()
+    return True
+
+@app.errorhandler(500)
+def handle_internal_error(exc):
+    send_alert('STS 500 error', f'{type(exc).__name__}: {exc}')
+    return jsonify({'error': 'Internal server error'}), 500
+
 def verify_super_second_factor(admin, code):
     """Accept a current TOTP code or consume a one-time recovery code."""
     code = str(code or '').strip()
@@ -581,6 +619,24 @@ def enforce_subscription_window():
         return jsonify({'error': 'Subscription expired. Renew to continue.',
                         'code': 'subscription_expired'}), 402
     return redirect('/payment' if is_school_admin() else '/login')
+
+SUPER_2FA_OPEN_PATHS = ('/super', '/login', '/api/session', '/api/logout',
+                        '/api/super/login')
+
+@app.before_request
+def enforce_super_2fa_setup():
+    """A super admin logged in without 2FA (when enforcement is on) may only reach the setup endpoints."""
+    if not session.get('super_setup_required'):
+        return None
+    path = request.path
+    if path.startswith('/static/') or path in SUPER_2FA_OPEN_PATHS:
+        return None
+    if path.startswith('/api/super/2fa/'):
+        return None
+    if path.startswith('/api/'):
+        return jsonify({'error': 'Two-factor authentication required.',
+                        'setup_required': True}), 403
+    return redirect('/super')
 
 def is_parent_session():
     role_keys = ('super_id', 'school_admin_id', 'teacher_id', 'driver_id', 'parent_id')
@@ -761,7 +817,15 @@ def super_login():
         clear_login_failures('super', username)
         session['super_id'] = sa.id
         session['super_name'] = sa.username
+        setup_required = app.config['SUPER_REQUIRE_2FA'] and not sa.totp_enabled
+        session['super_setup_required'] = setup_required
         log_action(None, 'super', sa.username, 'Super admin login')
+        if setup_required:
+            return jsonify({
+                'success': True,
+                'setup_required': True,
+                'message': 'Set up an authenticator app to finish securing your account.',
+            })
         return jsonify({'success': True})
     record_login_failure('super', username)
     return jsonify({'success': False, 'message': 'Invalid credentials'}), 401
@@ -811,6 +875,9 @@ def teacher_login():
         authorised=True, active=True).all()
     teacher = next((t for t in teachers if teacher_passcode_matches(t, passcode)), None)
     if teacher:
+        if not teacher.passcode.startswith(HASH_PREFIXES):
+            teacher.passcode = generate_password_hash(passcode)
+            db.session.commit()
         clear_login_failures('teacher', attempt_key)
         session['teacher_id'] = teacher.id
         session['teacher_name'] = teacher.name
@@ -1994,6 +2061,9 @@ def register_school():
     if problem:
         record_login_failure('school-register', code)
         return jsonify({'error': problem}), 400
+    if SchoolAdmin.query.filter_by(username=admin_username).first():
+        record_login_failure('school-register', code)
+        return jsonify({'error': 'That admin username is already taken'}), 400
 
     trial_end = date.today() + timedelta(days=TRIAL_DAYS)
     school = School(name=name, code=code, email=email, phone=phone,
@@ -2183,6 +2253,8 @@ def super_create_school():
     problem = password_error(admin_password, admin_username)
     if problem:
         return jsonify({'error': problem}), 400
+    if SchoolAdmin.query.filter_by(username=admin_username).first():
+        return jsonify({'error': 'That admin username is already taken'}), 400
 
     school = School(
         name=name, code=code, email=email, phone=phone,
@@ -2367,7 +2439,9 @@ def super_2fa_enable():
     sa.totp_recovery = json.dumps([generate_password_hash(c) for c in recovery])
     sa.totp_enabled = True
     db.session.commit()
+    session.pop('super_setup_required', None)
     log_action(None, 'super', sa.username, 'Enabled two-factor authentication')
+    send_alert('STS super-admin 2FA enabled', f'account: {sa.username}')
     return jsonify({
         'success': True,
         'recovery_codes': recovery,
@@ -2388,7 +2462,10 @@ def super_2fa_disable():
     sa.totp_secret = None
     sa.totp_recovery = None
     db.session.commit()
+    if app.config['SUPER_REQUIRE_2FA']:
+        session['super_setup_required'] = True
     log_action(None, 'super', sa.username, 'Disabled two-factor authentication')
+    send_alert('STS super-admin 2FA DISABLED', f'account: {sa.username}')
     return jsonify({'success': True, 'message': 'Two-factor authentication disabled.'})
 
 # ════════════════════════════════════════
@@ -2457,7 +2534,8 @@ def add_teacher():
     if Teacher.query.filter_by(school_id=school.id, teaching_code=code).first():
         return jsonify({'error':'Teaching code already exists in your school'}), 400
     t = Teacher(school_id=school.id, name=name, teaching_code=code,
-                passcode=passcode, authorised=data.get('authorised',False))
+                passcode=generate_password_hash(passcode),
+                authorised=data.get('authorised',False))
     db.session.add(t)
     db.session.commit()
     return jsonify({'success': True, 'id': t.id})
@@ -2469,7 +2547,7 @@ def update_teacher(tid):
     data = request.get_json()
     if 'name' in data: t.name = sanitize(data['name'])
     if 'teaching_code' in data: t.teaching_code = sanitize(data['teaching_code'])
-    if 'passcode' in data: t.passcode = sanitize(data['passcode'])
+    if 'passcode' in data: t.passcode = generate_password_hash(sanitize(data['passcode']))
     if 'active' in data: t.active = data['active']
     if 'authorised' in data: t.authorised = data['authorised']
     db.session.commit()
@@ -2799,6 +2877,22 @@ def init_db():
                 ))
         except SQLAlchemyError as exc:
             print(f'WARNING: could not enforce unique payment codes: {exc}', flush=True)
+        try:
+            if db.engine.dialect.name == 'postgresql':
+                with db.engine.begin() as connection:
+                    connection.execute(text(
+                        'ALTER TABLE teacher ALTER COLUMN passcode TYPE VARCHAR(256)'
+                    ))
+        except SQLAlchemyError as exc:
+            print(f'WARNING: could not widen teacher passcode column: {exc}', flush=True)
+        try:
+            with db.engine.begin() as connection:
+                connection.execute(text(
+                    'CREATE UNIQUE INDEX IF NOT EXISTS ux_school_admin_username '
+                    'ON school_admin (username)'
+                ))
+        except SQLAlchemyError as exc:
+            print(f'WARNING: could not enforce unique admin usernames: {exc}', flush=True)
         for label, statement in (
             ('one teacher per duty shift',
              'CREATE UNIQUE INDEX IF NOT EXISTS ux_duty_teacher_date_shift '
@@ -2864,6 +2958,24 @@ app.register_blueprint(ride_bp)
 # this to avoid creating bootstrap accounts while importing the application.
 if os.environ.get('STS_SKIP_DB_INIT') != '1':
     init_db()
+
+# ----------------------------------------
+# GPS HISTORY CLEANUP DAEMON (hosted only)
+# ----------------------------------------
+def _gps_cleanup_loop():
+    while True:
+        try:
+            with app.app_context():
+                removed = cleanup_location_history()
+            if removed:
+                print(f'GPS cleanup: removed {removed} expired rows.', flush=True)
+        except Exception as exc:
+            print(f'WARNING: GPS cleanup failed: {exc}', flush=True)
+            send_alert('STS GPS cleanup failed', str(exc))
+        time.sleep(24 * 3600)
+
+if IS_HOSTED and app.config['GPS_HISTORY_CLEANUP_ENABLED']:
+    threading.Thread(target=_gps_cleanup_loop, daemon=True, name='gps-cleanup').start()
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5001))

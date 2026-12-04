@@ -38,6 +38,9 @@ store identity files in the application database.
 | `SUPERADMIN_USERNAME`, `SUPERADMIN_PASSWORD` | Optional first-boot super-admin bootstrap (password at least 12 characters). No default account is created. |
 | `STS_COOKIE_SECURE` | `1` or `0` to force secure cookies; defaults to on when hosted. |
 | `RIDE_HAILING_ENABLED` | `1` enables the ride-hailing module; any other value keeps it off. |
+| `SUPER_REQUIRE_2FA` | Defaults to on when hosted: a super-admin login without an enrolled authenticator is restricted to the 2FA setup endpoints until enrolled. `0` restores optional 2FA. |
+| `GPS_HISTORY_CLEANUP_ENABLED` | Defaults to on when hosted: background thread deletes GPS history older than the retention window every 24 h. `0` disables. |
+| `ALERT_WEBHOOK_URL` | Optional Slack-compatible webhook; when set, unhandled 500s, cleanup failures and 2FA enable/disable events post an alert (deduped 5 min per title). |
 
 ### Recovering the platform super-admin password
 
@@ -134,7 +137,7 @@ python scripts/backup_production.py --url-file C:/Users/you/sts-backups/db_url.t
 - Driver location updates require active tracking, valid coordinates, and are limited to one update per five seconds per driver. `GPS_LOCATION_UPDATE_GUARDS_ENABLED=0` disables these update guards; `GPS_MIN_UPDATE_INTERVAL_SECONDS` changes the interval.
 - Location history stores server time separately from nullable device time, accuracy (meters), and vehicle details. It is available only through the school-admin or platform-admin API.
 - Startup adds the nullable history columns and `(driver_id, timestamp)` index idempotently. Back up the production database before deploying this schema change; migration testing must use a copy, not the live database.
-- History older than `GPS_HISTORY_RETENTION_DAYS` (default 90) can be removed with `python sts-platform/scripts/cleanup_gps_history.py`. Cleanup is disabled by default; set `GPS_HISTORY_CLEANUP_ENABLED=1` for the one-off run. Re-running it is safe.
+- History older than `GPS_HISTORY_RETENTION_DAYS` (default 90) is deleted automatically: hosted runs start a background cleanup thread every 24 h (`GPS_HISTORY_CLEANUP_ENABLED` defaults to on when hosted, off locally). A one-off run remains available with `python sts-platform/scripts/cleanup_gps_history.py`; re-running it is safe.
 - Driver phones persist failed updates in an ordered, per-driver IndexedDB queue and retry without removing an item until the server accepts it. `GPS_PHONE_QUEUE_ENABLED=0` restores direct, non-queued sending.
 
 ## Allocation Rules

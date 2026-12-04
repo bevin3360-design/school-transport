@@ -3,11 +3,14 @@ import unittest
 
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
+import pyotp
+from werkzeug.security import check_password_hash
+
 from app import (
-    Driver, DutyAssignment, Parent, Route, School, Teacher,
-    app, db, _login_attempts,
+    Driver, DutyAssignment, HASH_PREFIXES, LocationHistory, Parent, Route,
+    School, SchoolAdmin, SuperAdmin, Teacher, app, db, _login_attempts,
 )
-from datetime import date
+from datetime import date, datetime, timedelta
 
 
 class ShieldHardeningTests(unittest.TestCase):
@@ -43,6 +46,8 @@ class ShieldHardeningTests(unittest.TestCase):
                 is_morning=True, status='assigned'))
             db.session.commit()
             self.parent_id = parent.id
+            self.driver_id = driver.id
+            self.school_id = self.school.id
 
     def as_parent(self):
         with self.client.session_transaction() as session:
@@ -90,6 +95,101 @@ class ShieldHardeningTests(unittest.TestCase):
     def test_throttle_state_is_cleared_between_tests(self):
         self.assertFalse(_login_attempts,
                          'shared throttle dict must start empty each test')
+
+    def test_legacy_plaintext_passcode_upgraded_on_login(self):
+        r = self.client.post('/api/teacher/login', json={
+            'school_code': 'SHD', 'teaching_code': 'SECRET-CODE-1',
+            'passcode': '9999'})
+        self.assertEqual(r.status_code, 200)
+        with app.app_context():
+            stored = Teacher.query.filter_by(teaching_code='SECRET-CODE-1') \
+                                  .first().passcode
+        self.assertTrue(stored.startswith(HASH_PREFIXES))
+        self.assertTrue(check_password_hash(stored, '9999'))
+
+    def as_school_admin(self):
+        with self.client.session_transaction() as session:
+            session.clear()
+            session['school_admin_id'] = 1
+            session['school_id'] = self.school_id
+
+    def test_new_teacher_passcode_is_hashed_on_create(self):
+        self.as_school_admin()
+        r = self.client.post('/api/teachers', json={
+            'name': 'New Teacher', 'teaching_code': 'TCH-NEW',
+            'passcode': '4321', 'authorised': True})
+        self.assertEqual(r.status_code, 200)
+        with app.app_context():
+            stored = Teacher.query.filter_by(teaching_code='TCH-NEW') \
+                                  .first().passcode
+        self.assertTrue(stored.startswith(HASH_PREFIXES))
+        self.assertNotEqual(stored, '4321')
+
+    def test_duplicate_admin_username_is_rejected(self):
+        first = self.client.post('/api/register', json={
+            'name': 'First School', 'code': 'ONE',
+            'admin_username': 'sharedadmin',
+            'admin_password': 'Str0ng-Pass99'})
+        self.assertEqual(first.status_code, 200)
+        second = self.client.post('/api/register', json={
+            'name': 'Second School', 'code': 'TWO',
+            'admin_username': 'sharedadmin',
+            'admin_password': 'Str0ng-Pass99'})
+        self.assertEqual(second.status_code, 400)
+        self.assertIn('username', second.json['error'].lower())
+        with app.app_context():
+            self.assertEqual(
+                SchoolAdmin.query.filter_by(username='sharedadmin').count(), 1)
+
+    def test_super_without_2fa_is_gated_until_enrolled(self):
+        app.config['SUPER_REQUIRE_2FA'] = True
+        try:
+            with app.app_context():
+                sa = SuperAdmin(username='gated')
+                sa.set_password('correct-password1')
+                db.session.add(sa)
+                db.session.commit()
+            login = self.client.post('/api/super/login', json={
+                'username': 'gated', 'password': 'correct-password1'})
+            self.assertEqual(login.status_code, 200)
+            self.assertTrue(login.json.get('setup_required'))
+            blocked = self.client.get('/api/super/schools')
+            self.assertEqual(blocked.status_code, 403)
+            self.assertTrue(blocked.json.get('setup_required'))
+            setup = self.client.post('/api/super/2fa/setup')
+            self.assertEqual(setup.status_code, 200)
+            secret = setup.json['secret']
+            enable = self.client.post('/api/super/2fa/enable', json={
+                'secret': secret, 'code': pyotp.TOTP(secret).now()})
+            self.assertEqual(enable.status_code, 200)
+            with self.client.session_transaction() as session:
+                self.assertNotIn('super_setup_required', session)
+            self.assertEqual(self.client.get('/api/super/schools').status_code, 200)
+        finally:
+            app.config['SUPER_REQUIRE_2FA'] = False
+
+    def test_gps_cleanup_removes_only_expired_rows(self):
+        now = datetime(2026, 12, 4, 12, 0, 0)
+        with app.app_context():
+            db.session.add_all([
+                LocationHistory(driver_id=self.driver_id, latitude=1.0,
+                                longitude=2.0, timestamp=now - timedelta(days=45)),
+                LocationHistory(driver_id=self.driver_id, latitude=1.0,
+                                longitude=2.0, timestamp=now - timedelta(days=15)),
+            ])
+            db.session.commit()
+        app.config['GPS_HISTORY_CLEANUP_ENABLED'] = True
+        app.config['GPS_HISTORY_RETENTION_DAYS'] = 30
+        try:
+            from app import cleanup_location_history
+            with app.app_context():
+                removed = cleanup_location_history(now=now)
+                self.assertEqual(removed, 1)
+                self.assertEqual(LocationHistory.query.count(), 1)
+                remaining = LocationHistory.query.first()
+                self.assertGreater(remaining.timestamp, now - timedelta(days=30))
+        finally:
+            app.config['GPS_HISTORY_CLEANUP_ENABLED'] = False
 
 
 if __name__ == '__main__':

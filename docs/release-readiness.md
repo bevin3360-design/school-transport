@@ -22,12 +22,12 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 | --- | --- | --- |
 | School isolation | PASS | Every school-scoped query filters by school; cross-school probes in `tests/test_school_isolation.py` |
 | Auth hardening | PASS | Password/passcode login for all roles + super-admin TOTP 2FA (`test_super_2fa.py`); login throttling per username/school-code (in-memory, single worker) and — added 2026-12-04 — registration throttling on `/api/parent/register`, `/api/register` and both ride auth endpoints (`test_login_throttle.py`, `test_shield_hardening.py`); password policy (`test_password_policy.py`); no insecure secret fallback when hosted (`sts-platform/app.py` bootstrap, `test_bootstrap_security.py`). Note: login is NOT phone+OTP — passcode/password only |
-| CSRF + super-admin 2FA | PASS | `tests/test_csrf.py`, `tests/test_super_2fa.py` |
+| CSRF + super-admin 2FA | PASS | `tests/test_csrf.py`, `tests/test_super_2fa.py`; from 2026-12-04 enforcement is ON when hosted (`SUPER_REQUIRE_2FA`): a super login without an enrolled authenticator gets a pending session that can only reach `/api/super/2fa/*` until enrolled (gate test in `test_shield_hardening.py`); enable/disable fire operator alerts |
 | Credential minimisation | PASS | Teacher `teaching_code` (a login credential) removed from the parent `track-bus` payload and parent UI 2026-12-04; regression test asserts the code never appears in the parent response (`tests/test_shield_hardening.py`) |
 | Headers + CORS scope | PASS | CSP added via `security_headers` (default-src 'self'; unpkg Leaflet + OSM tiles allowlisted; frame-ancestors none; form-action 'self'); wildcard `CORS(app)` removed and flask-cors dropped from requirements — no `Access-Control-Allow-Origin` on any response (test) |
-| Location retention enforcement | NOT VERIFIED | 90-day GPS policy configured but cleanup defaults OFF (`GPS_HISTORY_CLEANUP_ENABLED=0`) and no scheduler wired on Render; `scripts/cleanup_gps_history.py` exists — enabling it deletes live rows: owner decision |
-| Teacher passcode storage | FAIL (known) | `Teacher.passcode` is plaintext-capable `String(20)` compared via `compare_digest` fallback (`sts-platform/app.py:871-875`, model :278); fix = hash on set + verify-with-fallback migration — pending owner go-ahead |
-| Admin username uniqueness | FAIL (known) | `SchoolAdmin.username` has no unique constraint (app.py:266) while `admin_login` takes `.first()` (:777) — a duplicate across schools can shadow the later account; fix needs a duplicate scan + migration — pending owner go-ahead |
+| Location retention enforcement | PASS (code) | Cleanup defaults ON when hosted (`GPS_HISTORY_CLEANUP_ENABLED`, app config) and a daemon thread runs `cleanup_location_history()` every 24 h on Render; 90-day retention; unit test proves old rows deleted / recent kept (`tests/test_shield_hardening.py`) — live first-run count to be confirmed after deploy |
+| Teacher passcode storage | PASS | 2026-12-04: `Teacher.passcode` widened to `String(256)`; create/update/login all store `generate_password_hash`; legacy plaintext upgraded transparently on next successful login (`teacher_passcode_matches` keeps the compare-digest fallback until then); startup migration `ALTER TABLE teacher ALTER COLUMN passcode TYPE VARCHAR(256)` on Postgres; live scan 2026-12-04 confirmed 0 teachers / 0 plaintext rows before migration — tests in `test_shield_hardening.py` |
+| Admin username uniqueness | PASS | 2026-12-04: `SchoolAdmin.username` `unique=True` + startup `CREATE UNIQUE INDEX ux_school_admin_username`; duplicate pre-checks return 400 in `/api/register` and `super_create_school`; live scan confirmed 0 admins / 0 duplicates before the index — test in `test_shield_hardening.py` |
 | Location minimisation | PASS (by design) | GPS is collected from driver sessions on active trips only; parent/teacher locations never stored (`tests/test_driver_location_updates.py`, `test_gps_history.py`) |
 | Privacy policy live | PASS | `/privacy` deployed 2026-12-04 (commit `5c71f22`), linked from landing footer; noindex |
 | No secrets in repo | PASS | CI secret scan added 2026-12-04 (validated zero hits on tracked files); `.env` untracked |
@@ -36,11 +36,11 @@ Live: https://mytransport.onrender.com (Render free service, Postgres + PostGIS)
 
 | Item | Verdict | Evidence |
 | --- | --- | --- |
-| Automated tests | PASS | `python -m pytest tests -q` → 111 passed + 23 subtests, hermetic in-memory SQLite |
+| Automated tests | PASS | `python -m pytest tests -q` → 122 passed + 23 subtests (2026-12-04, incl. shield hardening suite), hermetic in-memory SQLite |
 | CI enforced | PASS | `.github/workflows/ci.yml` (Python 3.12, pinned deps, pytest + secret scan) first run green 2026-12-04, Actions run 47319052943 |
 | Dependency pinning | PASS | `sts-platform/requirements.txt` fully `==` pinned |
 | Load behavior | PASS (DB tier) | 2026-12-04 synthetic multi-school benchmark (`scripts/lab_capacity_seed.sql` + `lab_capacity_bench.sql`) on an isolated `sts_scratch` database restored from the 2026-12-04 production dump: 100 schools / 2,000 teachers / 20,000 parents / 2.4 M GPS rows. p50/p95 server-side: admin login 0.011/0.028 ms · dashboard 0.069/0.088 ms · GPS freshness per school 3.1/4.1 ms (heaviest) · parent 60-point trail 0.013/0.044 ms · roster 90-day 0.014/0.049 ms · route fan-out 1.1/1.4 ms · GPS insert 0.014/0.043 ms. Caveats: single session, warm cache, excludes network RTT (~50–100 ms per request from Kenya dominates perceived latency) and concurrent HTTP load; app tier covered separately by fee's 25,000-learner capacity doc |
-| Error alerting | NOT VERIFIED | No webhook/email alerting on failures yet |
+| Error alerting | IN PROGRESS | 2026-12-04: `send_alert()` posts to `ALERT_WEBHOOK_URL` (5-min dedup, daemon thread) on unhandled 500s and on super-admin 2FA enable/disable — webhook URL itself still to be created by the owner; alerting is a no-op until set |
 
 ## 4. Operations
 
