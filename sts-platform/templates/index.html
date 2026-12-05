@@ -468,5 +468,30 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script src="/static/js/forgot.js"></script>
+<script>
+// Eye toggle: reveal the password while typing on every login form.
+(function(){
+  document.querySelectorAll('input[type=password]').forEach(function(inp){
+    var p=inp.parentElement;
+    if(getComputedStyle(p).position==='static') p.style.position='relative';
+    inp.style.paddingRight='2.4rem';
+    var b=document.createElement('button');
+    b.type='button';
+    b.setAttribute('aria-label','Show password');
+    b.title='Show password';
+    b.textContent='👁';
+    b.style.cssText='position:absolute;right:.55rem;top:50%;transform:translateY(-50%);'+
+      'background:none;border:none;cursor:pointer;font-size:1.05rem;opacity:.6;padding:.2rem';
+    b.onclick=function(){
+      var show=inp.type==='password';
+      inp.type=show?'text':'password';
+      b.textContent=show?'🙈':'👁';
+      b.setAttribute('aria-label',show?'Hide password':'Show password');
+      inp.focus();
+    };
+    p.appendChild(b);
+  });
+})();
+</script>
 </body>
 </html>
