@@ -124,8 +124,8 @@ async function init() {
   // Display child info
   document.getElementById('child-info').innerHTML = `
     <div style="background:var(--bg);padding:1rem;border-radius:8px;">
-      <div style="font-size:1.1rem;font-weight:600;margin-bottom:0.3rem;">${sess.child_name || 'Not specified'}</div>
-      <div style="color:var(--muted);font-size:0.9rem;">Class: ${sess.child_class || 'N/A'}</div>
+      <div style="font-size:1.1rem;font-weight:600;margin-bottom:0.3rem;">${escapeHtml(sess.child_name) || 'Not specified'}</div>
+      <div style="color:var(--muted);font-size:0.9rem;">Class: ${escapeHtml(sess.child_class) || 'N/A'}</div>
     </div>`;
   
   // Initialize map
@@ -183,8 +183,8 @@ async function loadTrackingInfo() {
     // Display route info
     let routeHtml = `
       <div style="background:var(--bg);padding:1rem;border-radius:8px;">
-        <h3 style="margin:0 0 0.5rem 0;color:var(--primary);">${data.route_name}</h3>
-        <p style="margin:0.3rem 0;font-size:0.9rem;"><strong>Type:</strong> ${data.route_type} Route</p>
+        <h3 style="margin:0 0 0.5rem 0;color:var(--primary);">${escapeHtml(data.route_name)}</h3>
+        <p style="margin:0.3rem 0;font-size:0.9rem;"><strong>Type:</strong> ${escapeHtml(data.route_type)} Route</p>
       </div>`;
     
     const stateLabels = {
@@ -202,7 +202,7 @@ async function loadTrackingInfo() {
     routeHtml += `
       <div style="background:var(--bg);padding:1rem;border-radius:8px;margin-top:0.8rem;">
         <h4 style="margin:0 0 0.5rem 0;">👨‍✈️ Driver</h4>
-        <p style="margin:0.3rem 0;font-size:0.9rem;"><strong>${data.driver.name}</strong></p>
+        <p style="margin:0.3rem 0;font-size:0.9rem;"><strong>${escapeHtml(data.driver.name)}</strong></p>
         <p style="margin:0.3rem 0;font-size:0.85rem;color:var(--muted);">
           Status: <span style="color:${stateColor};">${stateLabels[locationState]}</span>
         </p>
@@ -213,7 +213,7 @@ async function loadTrackingInfo() {
       routeHtml += `
         <div style="background:var(--bg);padding:1rem;border-radius:8px;margin-top:0.8rem;">
           <h4 style="margin:0 0 0.5rem 0;">👨‍🏫 Teacher on Duty Today</h4>
-          <p style="margin:0.3rem 0;font-size:0.9rem;"><strong>${data.teacher.name}</strong></p>
+          <p style="margin:0.3rem 0;font-size:0.9rem;"><strong>${escapeHtml(data.teacher.name)}</strong></p>
         </div>`;
     } else {
       routeHtml += `
@@ -257,7 +257,7 @@ async function loadTrackingInfo() {
       } else {
         busMarker.setLatLng(busPos).setIcon(busIconForState(locationState));
       }
-      busMarker.bindPopup(`<strong>${data.driver.name}</strong><br>${data.route_name}<br>${stateText}<br>Updated: ${timeText}`);
+      busMarker.bindPopup(`<strong>${escapeHtml(data.driver.name)}</strong><br>${escapeHtml(data.route_name)}<br>${stateText}<br>Updated: ${timeText}`);
       map.setView(busPos, 15);
       
     } else {
@@ -292,7 +292,7 @@ async function loadTrackingInfo() {
             Contact your driver if you have questions or need assistance
           </p>
           <button class="btn-primary full" onclick="callDriver()">
-            📞 Call ${data.driver.name}
+            📞 Call ${escapeHtml(data.driver.name)}
           </button>
         </div>`;
     } else {

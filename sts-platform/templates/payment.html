@@ -73,6 +73,12 @@
 </div>
 
 <script>
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
 let selectedPlan = 'basic';
 
 async function loadPaymentInfo() {
@@ -83,12 +89,12 @@ async function loadPaymentInfo() {
 
   // Render plans
   document.getElementById('plan-grid').innerHTML = Object.entries(d.plans).map(([key,p])=>`
-    <div class="plan-card ${key==='basic'?'selected':''}" onclick="selectPlan('${key}',this)">
-      <div class="plan-name">${p.name}</div>
-      <div class="plan-price">KES ${p.price.toLocaleString()}<span style="font-size:.9rem;font-weight:400">/mo</span></div>
+    <div class="plan-card ${key==='basic'?'selected':''}" onclick="selectPlan('${esc(key)}',this)">
+      <div class="plan-name">${esc(p.name)}</div>
+      <div class="plan-price">KES ${Number(p.price).toLocaleString()}<span style="font-size:.9rem;font-weight:400">/mo</span></div>
       <div class="plan-features">
-        Up to ${p.teachers===999?'Unlimited':p.teachers} teachers<br/>
-        Up to ${p.routes===999?'Unlimited':p.routes} routes
+        Up to ${p.teachers===999?'Unlimited':esc(p.teachers)} teachers<br/>
+        Up to ${p.routes===999?'Unlimited':esc(p.routes)} routes
       </div>
     </div>`).join('');
 }
@@ -110,8 +116,8 @@ async function loadStatus() {
   banner.innerHTML = `
     <div class="sub-banner ${cls}">
       <div>
-        <strong>Status: ${d.school_status.toUpperCase()}</strong> — Plan: ${d.plan}<br/>
-        <small>${d.days_remaining} days remaining</small>
+        <strong>Status: ${esc(String(d.school_status || '').toUpperCase())}</strong> — Plan: ${esc(d.plan)}<br/>
+        <small>${Number(d.days_remaining) || 0} days remaining</small>
       </div>
       ${d.days_remaining < 7 ? '<span class="badge-warn">⚠️ Renew Soon</span>' : ''}
     </div>`;
@@ -119,11 +125,11 @@ async function loadStatus() {
   // History
   document.getElementById('pay-history').innerHTML = d.payments.length
     ? d.payments.map(p=>`<tr>
-        <td><code>${p.mpesa_code}</code></td>
-        <td>KES ${p.amount.toLocaleString()}</td>
-        <td>${p.plan}</td>
-        <td><span class="status-${p.status}">${p.status.toUpperCase()}</span></td>
-        <td style="font-size:.82rem">${p.submitted_at}</td>
+        <td><code>${esc(p.mpesa_code)}</code></td>
+        <td>KES ${Number(p.amount).toLocaleString()}</td>
+        <td>${esc(p.plan)}</td>
+        <td><span class="status-${esc(p.status)}">${esc(String(p.status || '').toUpperCase())}</span></td>
+        <td style="font-size:.82rem">${esc(p.submitted_at)}</td>
       </tr>`).join('')
     : '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:1rem">No payments yet.</td></tr>';
 }

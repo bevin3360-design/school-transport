@@ -53,6 +53,8 @@ def main():
             created = True
 
         admin.set_password(password)
+        if not created:
+            admin.auth_version = (admin.auth_version or 0) + 1
         application.db.session.commit()
 
     if created:

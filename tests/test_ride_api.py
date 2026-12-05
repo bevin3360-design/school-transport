@@ -3,7 +3,7 @@ import unittest
 
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
-from app import app, db
+from app import SuperAdmin, app, db
 
 
 class RideApiTests(unittest.TestCase):
@@ -13,6 +13,8 @@ class RideApiTests(unittest.TestCase):
         with app.app_context():
             db.drop_all()
             db.create_all()
+            db.session.add(SuperAdmin(id=1, username='root-op', password_hash='x'))
+            db.session.commit()
 
     def set_session(self, **values):
         with self.client.session_transaction() as session:

@@ -1,3 +1,21 @@
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+let schoolsCache = [];
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.js-action');
+  if (!btn) return;
+  const { action, id, name } = btn.dataset;
+  if (action === 'edit-school') { const s = schoolsCache.find(x => x.id == id); if (s) openEditSchool(s); }
+  if (action === 'activate-school') openActivate(Number(id), name || '');
+  if (action === 'reset-school-pw') openResetPw(Number(id), name || '');
+  if (action === 'delete-school') deleteSchool(Number(id), name || '');
+});
+
 async function init() {
   const r = await fetch('/api/session');
   const d = await r.json();
@@ -73,28 +91,29 @@ async function loadAll() {
 async function loadSchools() {
   const r = await fetch('/api/super/schools');
   const data = await r.json();
+  schoolsCache = data;
   const statusBadge = s => ({
     active:    '<span class="badge-green">Active</span>',
     trial:     '<span class="badge-warn">Trial</span>',
     expired:   '<span class="badge-grey">Expired</span>',
     suspended: '<span class="badge-grey">Suspended</span>'
-  }[s] || `<span class="badge-grey">${s}</span>`);
+  }[s] || `<span class="badge-grey">${esc(s)}</span>`);
 
   document.getElementById('schools-body').innerHTML = data.length ? data.map(s => `
     <tr>
-      <td><strong>${s.name}</strong><br/><small style="color:var(--muted)">${s.county || '—'}</small></td>
-      <td><code>${s.code}</code></td>
-      <td><span class="badge-sky">${s.plan}</span></td>
+      <td><strong>${esc(s.name)}</strong><br/><small style="color:var(--muted)">${esc(s.county) || '—'}</small></td>
+      <td><code>${esc(s.code)}</code></td>
+      <td><span class="badge-sky">${esc(s.plan)}</span></td>
       <td>${statusBadge(s.status)}</td>
-      <td>${s.days_remaining} days</td>
-      <td>${s.teachers}</td>
-      <td>${s.routes}</td>
+      <td>${Number(s.days_remaining)||0} days</td>
+      <td>${Number(s.teachers)||0}</td>
+      <td>${Number(s.routes)||0}</td>
       <td>
         <div style="display:flex;gap:.3rem;flex-wrap:wrap">
-          <button class="btn-sm btn-edit"    onclick="openEditSchool(${JSON.stringify(s).replace(/"/g,'&quot;')})">✏️ Edit</button>
-          <button class="btn-sm btn-success" onclick="openActivate(${s.id},'${s.name}')">✅ Activate</button>
-          <button class="btn-sm btn-warn"    onclick="openResetPw(${s.id},'${s.name}')">🔑 Reset PW</button>
-          <button class="btn-sm btn-del"     onclick="deleteSchool(${s.id},'${s.name}')">🗄️ Archive</button>
+          <button class="btn-sm btn-edit js-action" data-action="edit-school" data-id="${Number(s.id)}">✏️ Edit</button>
+          <button class="btn-sm btn-success js-action" data-action="activate-school" data-id="${Number(s.id)}" data-name="${esc(s.name)}">✅ Activate</button>
+          <button class="btn-sm btn-warn js-action" data-action="reset-school-pw" data-id="${Number(s.id)}" data-name="${esc(s.name)}">🔑 Reset PW</button>
+          <button class="btn-sm btn-del js-action" data-action="delete-school" data-id="${Number(s.id)}" data-name="${esc(s.name)}">🗄️ Archive</button>
         </div>
       </td>
     </tr>`).join('')
@@ -258,21 +277,21 @@ async function loadPayments() {
     pending:  '<span class="badge-warn">Pending</span>',
     verified: '<span class="badge-green">Verified</span>',
     rejected: '<span class="badge-grey">Rejected</span>'
-  }[s] || s);
+  }[s] || esc(s));
 
   document.getElementById('payments-body').innerHTML = data.length ? data.map(p => `
     <tr>
-      <td><strong>${p.school}</strong></td>
-      <td><code>${p.mpesa_code}</code></td>
-      <td><strong>KES ${p.amount.toLocaleString()}</strong></td>
-      <td>${p.plan}</td>
-      <td>${p.phone || '—'}</td>
+      <td><strong>${esc(p.school)}</strong></td>
+      <td><code>${esc(p.mpesa_code)}</code></td>
+      <td><strong>KES ${Number(p.amount).toLocaleString()}</strong></td>
+      <td>${esc(p.plan)}</td>
+      <td>${esc(p.phone) || '—'}</td>
       <td>${statusBadge(p.status)}</td>
-      <td style="font-size:.8rem">${p.submitted_at}</td>
+      <td style="font-size:.8rem">${esc(p.submitted_at)}</td>
       <td style="display:flex;gap:.3rem">
         ${p.status === 'pending' ? `
-          <button class="btn-sm btn-success" onclick="verifyPayment(${p.id})">✅ Verify</button>
-          <button class="btn-sm btn-del"     onclick="rejectPayment(${p.id})">✗ Reject</button>
+          <button class="btn-sm btn-success" onclick="verifyPayment(${Number(p.id)})">✅ Verify</button>
+          <button class="btn-sm btn-del"     onclick="rejectPayment(${Number(p.id)})">✗ Reject</button>
         ` : '—'}
       </td>
     </tr>`).join('')
@@ -298,11 +317,11 @@ async function loadLogs() {
   const data = await r.json();
   document.getElementById('logs-body').innerHTML = data.length ? data.map(l => `
     <tr>
-      <td style="white-space:nowrap;font-size:.82rem">${l.time}</td>
-      <td><span class="badge-${l.user_type==='super'?'sky':l.user_type==='admin'?'red':'grey'}">${l.user_type}</span></td>
-      <td>${l.user_name}</td>
-      <td style="font-size:.85rem">${l.action}</td>
-      <td style="color:var(--muted);font-size:.8rem">${l.ip}</td>
+      <td style="white-space:nowrap;font-size:.82rem">${esc(l.time)}</td>
+      <td><span class="badge-${l.user_type==='super'?'sky':l.user_type==='admin'?'red':'grey'}">${esc(l.user_type)}</span></td>
+      <td>${esc(l.user_name)}</td>
+      <td style="font-size:.85rem">${esc(l.action)}</td>
+      <td style="color:var(--muted);font-size:.8rem">${esc(l.ip)}</td>
     </tr>`).join('')
   : '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:2rem">No logs yet.</td></tr>';
 }
@@ -431,7 +450,7 @@ async function populateDrillSchools() {
   const data = await r.json();
   const sel = document.getElementById('drill-school-select');
   sel.innerHTML = '<option value="">— Select a School —</option>' +
-    data.map(s => `<option value="${s.id}">${s.name} (${s.code})</option>`).join('');
+    data.map(s => `<option value="${Number(s.id)}">${esc(s.name)} (${esc(s.code)})</option>`).join('');
 }
 
 function showDrillTab(tab, btn) {
@@ -469,19 +488,19 @@ async function loadDrillData() {
   document.getElementById('drill-roster-body').innerHTML = roster.length
     ? roster.map((a, i) => `<tr>
         <td>${i+1}</td>
-        <td><strong>${a.teacher_name}</strong></td>
-        <td><code>${a.teaching_code}</code></td>
-        <td>${a.route_name}</td>
+        <td><strong>${esc(a.teacher_name)}</strong></td>
+        <td><code>${esc(a.teaching_code)}</code></td>
+        <td>${esc(a.route_name)}</td>
         <td>${a.is_morning ? '🌅 Morning' : '🌆 Evening'}</td>
-        <td><span class="status-${a.status}">${a.status.toUpperCase()}</span></td>
+        <td><span class="status-${esc(a.status)}">${esc(String(a.status || '').toUpperCase())}</span></td>
       </tr>`).join('')
     : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:1.5rem">No roster for this date</td></tr>';
 
   // Render teachers
   document.getElementById('drill-teachers-body').innerHTML = teachers.length
     ? teachers.map(t => `<tr>
-        <td><strong>${t.name}</strong></td>
-        <td><code>${t.teaching_code}</code></td>
+        <td><strong>${esc(t.name)}</strong></td>
+        <td><code>${esc(t.teaching_code)}</code></td>
         <td>${t.authorised ? '<span style="color:var(--success)">✔ Yes</span>' : '<span style="color:var(--red)">✘ No</span>'}</td>
         <td>${t.active ? '<span style="color:var(--success)">Active</span>' : '<span style="color:var(--muted)">Inactive</span>'}</td>
       </tr>`).join('')
@@ -490,8 +509,8 @@ async function loadDrillData() {
   // Render routes
   document.getElementById('drill-routes-body').innerHTML = routes.length
     ? routes.map(r => `<tr>
-        <td><strong>${r.name}</strong></td>
-        <td>${r.description || '—'}</td>
+        <td><strong>${esc(r.name)}</strong></td>
+        <td>${esc(r.description) || '—'}</td>
         <td>${r.is_morning ? '🌅 Yes' : '—'}</td>
         <td>${r.active ? '<span style="color:var(--success)">Active</span>' : '<span style="color:var(--muted)">Inactive</span>'}</td>
       </tr>`).join('')
@@ -565,9 +584,9 @@ function renderSuperCards(drivers) {
       background:var(--white);border-radius:10px;padding:1rem;
       box-shadow:var(--sh);cursor:pointer;min-width:180px;flex:1;
       border-left:4px solid #2ecc71;">
-      <div style="font-weight:700;font-size:0.9rem;">${d.name}</div>
-      <div style="font-size:0.8rem;color:var(--muted);">${d.school_name}</div>
-      <div style="font-size:0.8rem;color:var(--muted);">${d.route_name || 'No route'}</div>
+      <div style="font-weight:700;font-size:0.9rem;">${esc(d.name)}</div>
+      <div style="font-size:0.8rem;color:var(--muted);">${esc(d.school_name)}</div>
+      <div style="font-size:0.8rem;color:var(--muted);">${esc(d.route_name) || 'No route'}</div>
       <div style="font-size:0.75rem;color:#2ecc71;margin-top:0.3rem;">● LIVE — tap to view</div>
     </div>`).join('');
 
@@ -592,7 +611,7 @@ function updateSuperMapMarkers(drivers) {
     }
 
     const pos = [d.latitude, d.longitude];
-    const popup = `<strong>${d.name}</strong><br>${d.school_name}<br>${d.route_name || 'No route'}<br><span style="color:#2ecc71;">● Live</span>`;
+    const popup = `<strong>${esc(d.name)}</strong><br>${esc(d.school_name)}<br>${esc(d.route_name) || 'No route'}<br><span style="color:#2ecc71;">● Live</span>`;
 
     if (superMarkers[d.id]) {
       superMarkers[d.id].setLatLng(pos);

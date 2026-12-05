@@ -225,6 +225,71 @@ class ShieldHardeningTests(unittest.TestCase):
         self.assertIn("escapeHtml(p.name)", template)
         self.assertIn("escapeHtml(a.parent_name)", template)
 
+    def test_admin_super_and_portal_panels_escape_api_values(self):
+        # Regression guards for the round-7 assurance findings: every panel
+        # that renders API-fed strings must escape them and avoid raw
+        # interpolation into inline handlers, hrefs, or clipboard calls.
+        base = Path(__file__).resolve().parents[1] / 'sts-platform'
+        admin_js = (base / 'static' / 'js' / 'admin.js').read_text(encoding='utf-8')
+        self.assertNotIn("editTeacher(${JSON.stringify", admin_js)
+        self.assertNotIn("editRoute(${JSON.stringify", admin_js)
+        self.assertNotIn("${p.name}", admin_js)
+        self.assertIn('data-action="delete-parent"', admin_js)
+        self.assertIn('data-action="edit-teacher"', admin_js)
+        super_js = (base / 'static' / 'js' / 'super.js').read_text(encoding='utf-8')
+        self.assertNotIn("openEditSchool(${JSON.stringify", super_js)
+        self.assertNotIn("${s.name}", super_js)
+        self.assertIn('data-action="edit-school"', super_js)
+        self.assertIn('data-action="delete-school"', super_js)
+        teacher_html = (base / 'templates' / 'teacher.html').read_text(encoding='utf-8')
+        self.assertNotIn('href="${d.public_link}"', teacher_html)
+        self.assertNotIn("writeText('${d.public_link}')", teacher_html)
+        self.assertIn('linkEl.textContent = d.public_link', teacher_html)
+        self.assertIn('function esc(', teacher_html)
+        parent_html = (base / 'templates' / 'parent.html').read_text(encoding='utf-8')
+        self.assertNotIn('${data.route_name}', parent_html)
+        self.assertNotIn('${sess.child_name}', parent_html)
+        self.assertIn('escapeHtml(sess.child_name)', parent_html)
+        payment_html = (base / 'templates' / 'payment.html').read_text(encoding='utf-8')
+        self.assertNotIn('${p.name}', payment_html)
+        self.assertIn('${esc(p.name)}', payment_html)
+        self.assertIn('function esc(', payment_html)
+
+    def test_stale_super_session_invalidated_after_2fa_change(self):
+        # F7: a super session minted before a 2FA enrollment/disable must be
+        # rejected once the account's auth version bumps.
+        with app.app_context():
+            sa = SuperAdmin(username='epocher')
+            sa.set_password('correct-password1')
+            db.session.add(sa)
+            db.session.commit()
+        payload = {'username': 'epocher', 'password': 'correct-password1'}
+        fresh = app.test_client()
+        stale = app.test_client()
+        self.assertEqual(fresh.post('/api/super/login', json=payload).status_code, 200)
+        self.assertEqual(stale.post('/api/super/login', json=payload).status_code, 200)
+        self.assertEqual(stale.get('/api/super/schools').status_code, 200)
+        setup = fresh.post('/api/super/2fa/setup')
+        self.assertEqual(setup.status_code, 200)
+        secret = setup.json['secret']
+        enable = fresh.post('/api/super/2fa/enable', json={
+            'secret': secret, 'code': pyotp.TOTP(secret).now()})
+        self.assertEqual(enable.status_code, 200)
+        stale_check = stale.get('/api/super/schools')
+        self.assertEqual(stale_check.status_code, 403)
+        with stale.session_transaction() as session:
+            self.assertNotIn('super_id', session)
+        self.assertEqual(fresh.get('/api/super/schools').status_code, 200)
+        third = app.test_client()
+        login3 = third.post('/api/super/login', json={
+            **payload, 'totp_code': pyotp.TOTP(secret).now()})
+        self.assertEqual(login3.status_code, 200)
+        disable = fresh.post('/api/super/2fa/disable', json={
+            'code': pyotp.TOTP(secret).now()})
+        self.assertEqual(disable.status_code, 200)
+        self.assertEqual(third.get('/api/super/schools').status_code, 403)
+        self.assertEqual(fresh.get('/api/super/schools').status_code, 200)
+
     def test_super_2fa_enrollment_requires_gate_token(self):
         with app.app_context():
             sa = SuperAdmin(username='gated-token')

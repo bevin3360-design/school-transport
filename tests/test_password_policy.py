@@ -3,7 +3,7 @@ import unittest
 
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
-from app import Parent, School, SchoolAdmin, app, db
+from app import Parent, School, SchoolAdmin, SuperAdmin, app, db
 
 
 class PasswordPolicyTests(unittest.TestCase):
@@ -13,6 +13,7 @@ class PasswordPolicyTests(unittest.TestCase):
         with app.app_context():
             db.drop_all()
             db.create_all()
+            db.session.add(SuperAdmin(id=1, username='root-op', password_hash='x'))
             school = School(name='Policy School', code='POLS', status='trial')
             db.session.add(school)
             db.session.flush()

@@ -130,19 +130,19 @@ async function loadRouteInfo() {
 
     let html = `
       <div style="background:var(--bg);padding:1rem;border-radius:8px;margin-bottom:1rem;">
-        <h3 style="margin:0 0 0.5rem 0;color:var(--primary);">${data.route.name}</h3>
+        <h3 style="margin:0 0 0.5rem 0;color:var(--primary);">${escapeHtml(data.route.name)}</h3>
         <p style="margin:0.3rem 0;font-size:0.9rem;">
-          <strong>Type:</strong> ${data.route.type} Route
+          <strong>Type:</strong> ${escapeHtml(data.route.type)} Route
         </p>`;
 
     if (data.route.description) {
-      html += `<p style="margin:0.3rem 0;font-size:0.9rem;">${data.route.description}</p>`;
+      html += `<p style="margin:0.3rem 0;font-size:0.9rem;">${escapeHtml(data.route.description)}</p>`;
     }
 
     if (data.teacher) {
       html += `
         <p style="margin:0.3rem 0;font-size:0.9rem;">
-          <strong>Teacher on Duty:</strong> ${data.teacher.name} (${data.teacher.teaching_code})
+          <strong>Teacher on Duty:</strong> ${escapeHtml(data.teacher.name)} (${escapeHtml(data.teacher.teaching_code)})
         </p>`;
     } else {
       html += `<p style="margin:0.3rem 0;font-size:0.9rem;color:var(--muted);">No teacher assigned today</p>`;

@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
-from app import Driver, Parent, School, SchoolAdmin, Teacher, app, db
+from app import Driver, Parent, School, SchoolAdmin, SuperAdmin, Teacher, app, db
 
 
 class LoginRedirectTests(unittest.TestCase):
@@ -16,6 +16,7 @@ class LoginRedirectTests(unittest.TestCase):
         with app.app_context():
             db.drop_all()
             db.create_all()
+            db.session.add(SuperAdmin(id=1, username='root-op', password_hash='x'))
             school = School(name='Redirect School', code=code, status='trial',
                             trial_end=trial_end or date.today() + timedelta(days=10))
             db.session.add(school)

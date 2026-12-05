@@ -1,6 +1,25 @@
 const today = new Date().toISOString().split('T')[0];
 document.getElementById('roster-date').value = today;
 
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+let teachersCache = [];
+let routesCache = [];
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.js-action');
+  if (!btn) return;
+  const { action, id, name } = btn.dataset;
+  if (action === 'edit-teacher') { const t = teachersCache.find(x => x.id == id); if (t) editTeacher(t); }
+  if (action === 'edit-route') { const rt = routesCache.find(x => x.id == id); if (rt) editRoute(rt); }
+  if (action === 'delete-driver') deleteDriver(Number(id), name || '');
+  if (action === 'delete-parent') deleteParent(Number(id), name || '');
+});
+
 function showSection(name,el){
   document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(i=>i.classList.remove('active'));
@@ -31,7 +50,7 @@ async function loadSubBanner(){
   const r=await fetch('/api/payment/status');const d=await r.json();
   const el=document.getElementById('sub-banner');
   if(d.days_remaining<=7&&d.school_status!=='expired'){
-    el.innerHTML=`<div class="sub-banner trial">⚠️ Subscription: <strong>${d.days_remaining} days remaining</strong> on <strong>${d.plan}</strong> plan.
+    el.innerHTML=`<div class="sub-banner trial">⚠️ Subscription: <strong>${Number(d.days_remaining)||0} days remaining</strong> on <strong>${esc(d.plan)}</strong> plan.
       <a href="/payment" style="color:var(--red);font-weight:700">Renew Now →</a></div>`;}
   else if(d.school_status==='expired'){
     el.innerHTML=`<div class="sub-banner expired">🔴 Subscription EXPIRED. <a href="/payment" style="color:var(--red);font-weight:700">Renew to continue →</a></div>`;}
@@ -46,9 +65,9 @@ async function loadRoster(){
     msg.textContent='🎉 Weekend — No roster needed.';msg.classList.remove('hidden');wrap.style.display='none';return;}
   if(!data.length){msg.textContent='No roster for this date. Click Generate to create one.';msg.classList.remove('hidden');wrap.style.display='none';return;}
   document.getElementById('roster-body').innerHTML=data.map((a,i)=>`<tr>
-    <td>${i+1}</td><td><strong>${a.teacher_name}</strong></td><td><code>${a.teaching_code}</code></td>
-    <td>${a.route_name}</td><td>${a.is_morning?'🌅 Morning':'🌆 Evening'}</td>
-    <td><span class="status-${a.status}">${a.status.toUpperCase()}</span></td>
+    <td>${i+1}</td><td><strong>${esc(a.teacher_name)}</strong></td><td><code>${esc(a.teaching_code)}</code></td>
+    <td>${esc(a.route_name)}</td><td>${a.is_morning?'🌅 Morning':'🌆 Evening'}</td>
+    <td><span class="status-${esc(a.status)}">${esc(String(a.status||'').toUpperCase())}</span></td>
     <td>${a.status!=='absent'?`<button class="btn-sm btn-warn" onclick="markAbsent(${a.id})">Absent</button>`:
       `<button class="btn-sm btn-edit" onclick="loadReplace(${a.id})">Replace</button>`}</td>
   </tr>`).join('');
@@ -72,7 +91,7 @@ async function loadWeek(){
     const r=await fetch('/api/roster?date='+ds);const data=await r.json();
     const card=document.createElement('div');card.className='week-card';
     card.innerHTML=`<div class="week-card-header">${dd.toLocaleDateString('en',{weekday:'short',month:'short',day:'numeric'})}</div>
-      <div class="week-card-body">${data.length?data.map(a=>`<div class="week-assign"><strong>${a.teacher_name}</strong><br/><small>${a.route_name}</small></div>`).join(''):
+      <div class="week-card-body">${data.length?data.map(a=>`<div class="week-assign"><strong>${esc(a.teacher_name)}</strong><br/><small>${esc(a.route_name)}</small></div>`).join(''):
       '<p style="color:var(--muted);font-size:.82rem">No roster</p>'}</div>`;
     grid.appendChild(card);
   }
@@ -93,7 +112,7 @@ function showReplace(id,suggestions){
   document.getElementById('replace-aid').value=id;
   document.getElementById('replace-list').innerHTML=suggestions.map(s=>`
     <div style="display:flex;justify-content:space-between;align-items:center;padding:.7rem 1rem;background:var(--sky-light);border-radius:var(--r);border:1.5px solid var(--sky)">
-      <span style="font-weight:600">${s.name} <small style="color:var(--muted)">(${s.teaching_code})</small></span>
+      <span style="font-weight:600">${esc(s.name)} <small style="color:var(--muted)">(${esc(s.teaching_code)})</small></span>
       <button class="btn-sm btn-edit" onclick="confirmReplace(${id},${s.id})">Assign</button>
     </div>`).join('');
   openModal('replace-modal');
@@ -105,13 +124,14 @@ async function confirmReplace(aid,tid){
 
 async function loadTeachers(){
   const r=await fetch('/api/teachers');const data=await r.json();
+  teachersCache=data;
   document.getElementById('teachers-body').innerHTML=data.map(t=>`<tr>
-    <td><strong>${t.name}</strong></td><td><code>${t.teaching_code}</code></td>
+    <td><strong>${esc(t.name)}</strong></td><td><code>${esc(t.teaching_code)}</code></td>
     <td>${t.authorised?'<span style="color:var(--success)">✔</span>':'<span style="color:var(--red)">✘</span>'}</td>
     <td>${t.active?'<span style="color:var(--success)">Active</span>':'<span style="color:var(--muted)">Inactive</span>'}</td>
     <td style="display:flex;gap:.3rem">
-      <button class="btn-sm btn-edit" onclick='editTeacher(${JSON.stringify(t)})'>Edit</button>
-      <button class="btn-sm btn-del" onclick="deleteTeacher(${t.id})">Delete</button>
+      <button class="btn-sm btn-edit js-action" data-action="edit-teacher" data-id="${Number(t.id)}">Edit</button>
+      <button class="btn-sm btn-del" onclick="deleteTeacher(${Number(t.id)})">Delete</button>
     </td></tr>`).join('');
 }
 function openAddTeacher(){
@@ -147,13 +167,14 @@ async function deleteTeacher(id){if(!confirm('Delete?'))return;await fetch('/api
 
 async function loadRoutes(){
   const r=await fetch('/api/routes');const data=await r.json();
+  routesCache=data;
   document.getElementById('routes-body').innerHTML=data.map(rt=>`<tr>
-    <td><strong>${rt.name}</strong></td><td>${rt.description||'—'}</td>
+    <td><strong>${esc(rt.name)}</strong></td><td>${esc(rt.description)||'—'}</td>
     <td>${rt.is_morning?'🌅 Yes':'—'}</td>
     <td>${rt.active?'<span style="color:var(--success)">Active</span>':'<span style="color:var(--muted)">Inactive</span>'}</td>
     <td style="display:flex;gap:.3rem">
-      <button class="btn-sm btn-edit" onclick='editRoute(${JSON.stringify(rt)})'>Edit</button>
-      <button class="btn-sm btn-del" onclick="deleteRoute(${rt.id})">Delete</button>
+      <button class="btn-sm btn-edit js-action" data-action="edit-route" data-id="${Number(rt.id)}">Edit</button>
+      <button class="btn-sm btn-del" onclick="deleteRoute(${Number(rt.id)})">Delete</button>
     </td></tr>`).join('');
 }
 function openAddRoute(){
@@ -186,10 +207,10 @@ async function deleteRoute(id){if(!confirm('Delete?'))return;await fetch('/api/r
 async function loadLogs(){
   const r=await fetch('/api/logs');const data=await r.json();
   document.getElementById('logs-body').innerHTML=data.map(l=>`<tr>
-    <td style="font-size:.82rem;white-space:nowrap">${l.time}</td>
-    <td><span class="badge-${l.user_type==='admin'?'red':'sky'}">${l.user_type}</span></td>
-    <td>${l.user_name}</td><td style="font-size:.85rem">${l.action}</td>
-    <td style="color:var(--muted);font-size:.8rem">${l.ip}</td></tr>`).join('');
+    <td style="font-size:.82rem;white-space:nowrap">${esc(l.time)}</td>
+    <td><span class="badge-${l.user_type==='admin'?'red':'sky'}">${esc(l.user_type)}</span></td>
+    <td>${esc(l.user_name)}</td><td style="font-size:.85rem">${esc(l.action)}</td>
+    <td style="color:var(--muted);font-size:.8rem">${esc(l.ip)}</td></tr>`).join('');
 }
 
 async function loadSettings(){
@@ -247,14 +268,14 @@ async function loadDrivers() {
   
   tbody.innerHTML = drivers.map(d => `
     <tr>
-      <td>${d.name}</td>
-      <td>${d.phone}</td>
-      <td>${d.license || 'N/A'}</td>
-      <td>${d.assigned_route_name || '<span style="color:var(--muted);">Unassigned</span>'}</td>
+      <td>${esc(d.name)}</td>
+      <td>${esc(d.phone)}</td>
+      <td>${esc(d.license) || 'N/A'}</td>
+      <td>${d.assigned_route_name ? esc(d.assigned_route_name) : '<span style="color:var(--muted);">Unassigned</span>'}</td>
       <td>${d.is_tracking ? '<span style="color:var(--success);">● Tracking</span>' : '<span style="color:var(--muted);">○ Offline</span>'}</td>
       <td>
-        <button class="btn-sm" onclick="editDriver(${d.id})">✏️</button>
-        <button class="btn-sm btn-danger" onclick="deleteDriver(${d.id},'${d.name}')">🗑️</button>
+        <button class="btn-sm" onclick="editDriver(${Number(d.id)})">✏️</button>
+        <button class="btn-sm btn-danger js-action" data-action="delete-driver" data-id="${Number(d.id)}" data-name="${esc(d.name)}">🗑️</button>
       </td>
     </tr>
   `).join('');
@@ -380,20 +401,20 @@ async function loadParents() {
   
   tbody.innerHTML = parents.map(p => `
     <tr>
-      <td>${p.name}</td>
-      <td>${p.phone}</td>
-      <td>${p.child_name || 'N/A'}</td>
-      <td>${p.child_class || 'N/A'}</td>
-      <td>${p.assigned_route_name || '<span style="color:var(--muted);">Unassigned</span>'}</td>
+      <td>${esc(p.name)}</td>
+      <td>${esc(p.phone)}</td>
+      <td>${esc(p.child_name) || 'N/A'}</td>
+      <td>${esc(p.child_class) || 'N/A'}</td>
+      <td>${p.assigned_route_name ? esc(p.assigned_route_name) : '<span style="color:var(--muted);">Unassigned</span>'}</td>
       <td>${p.phone_verified
         ? '<span class="badge-green">✅ Verified</span>'
         : '<span class="badge-warn">⚠️ Unverified</span>'}</td>
       <td>
-        <button class="btn-sm" onclick="toggleParentPhone(${p.id}, ${!p.phone_verified})"
+        <button class="btn-sm" onclick="toggleParentPhone(${Number(p.id)}, ${!p.phone_verified})"
           title="${p.phone_verified ? 'Remove verification' : 'Verify this phone number'}">
           ${p.phone_verified ? '↩️' : '✅'}</button>
-        <button class="btn-sm" onclick="editParent(${p.id})">✏️</button>
-        <button class="btn-sm btn-danger" onclick="deleteParent(${p.id},'${p.name}')">🗑️</button>
+        <button class="btn-sm" onclick="editParent(${Number(p.id)})">✏️</button>
+        <button class="btn-sm btn-danger js-action" data-action="delete-parent" data-id="${Number(p.id)}" data-name="${esc(p.name)}">🗑️</button>
       </td>
     </tr>
   `).join('');
@@ -646,13 +667,13 @@ function renderTrackingCards(drivers) {
         transition:transform 0.2s;
       " onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
-          <strong style="font-size:0.95rem;">${d.name}</strong>
+          <strong style="font-size:0.95rem;">${esc(d.name)}</strong>
           <span style="font-size:0.75rem;font-weight:700;color:${isLive ? '#2ecc71' : '#aaa'};">
             ${isLive ? '● LIVE' : '○ OFFLINE'}
           </span>
         </div>
         <div style="font-size:0.82rem;color:var(--muted);">
-          ${d.assigned_route_name || 'No route assigned'}
+          ${d.assigned_route_name ? esc(d.assigned_route_name) : 'No route assigned'}
         </div>
         <div style="font-size:0.78rem;color:var(--muted);margin-top:0.3rem;">
           Updated: ${lastUpdate}
@@ -687,7 +708,7 @@ function updateAdminMapMarkers(drivers) {
     }
 
     const pos = [d.latitude, d.longitude];
-    const popupText = `<strong>${d.name}</strong><br>${d.assigned_route_name || 'No route'}<br><span style="color:#2ecc71;">● Live</span>`;
+    const popupText = `<strong>${esc(d.name)}</strong><br>${d.assigned_route_name ? esc(d.assigned_route_name) : 'No route'}<br><span style="color:#2ecc71;">● Live</span>`;
 
     if (adminMarkers[d.id]) {
       adminMarkers[d.id].setLatLng(pos);

@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
-from app import Payment, School, app, db
+from app import Payment, School, SuperAdmin, app, db
 
 
 class PaymentIntegrityTests(unittest.TestCase):
@@ -14,6 +14,7 @@ class PaymentIntegrityTests(unittest.TestCase):
         with app.app_context():
             db.drop_all()
             db.create_all()
+            db.session.add(SuperAdmin(id=1, username='root-op', password_hash='x'))
             school = School(name='Test School', code='TEST', status='trial')
             db.session.add(school)
             db.session.commit()

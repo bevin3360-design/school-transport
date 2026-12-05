@@ -5,7 +5,7 @@ from datetime import date
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
 from app import (
-    Payment, Route, School, SchoolAdmin, Teacher, app, db,
+    Payment, Route, School, SchoolAdmin, SuperAdmin, Teacher, app, db,
 )
 
 
@@ -16,6 +16,7 @@ class SchoolArchiveTests(unittest.TestCase):
         with app.app_context():
             db.drop_all()
             db.create_all()
+            db.session.add(SuperAdmin(id=1, username='root-op', password_hash='x'))
             school = School(name='Archive Test School', code='ARCH', status='active',
                             subscription_end=date.today())
             db.session.add(school)

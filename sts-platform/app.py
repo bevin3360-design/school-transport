@@ -339,6 +339,7 @@ class SuperAdmin(db.Model):
     totp_secret   = db.Column(db.String(64))
     totp_enabled  = db.Column(db.Boolean, default=False)
     totp_recovery = db.Column(db.Text)
+    auth_version  = db.Column(db.Integer, nullable=False, default=0, server_default='0')
 
     def set_password(self, pw): self.password_hash = generate_password_hash(pw)
     def check_password(self, pw): return check_password_hash(self.password_hash, pw)
@@ -666,7 +667,22 @@ def get_settings():
         db.session.commit()
     return s
 
-def is_super(): return session.get('super_id') is not None
+def super_session_is_current():
+    """True only when the session's auth epoch still matches the account's."""
+    sid = session.get('super_id')
+    if sid is None:
+        return False
+    sa = db.session.get(SuperAdmin, sid)
+    return bool(sa) and session.get('super_auth_version', 0) == (sa.auth_version or 0)
+
+def is_super():
+    if session.get('super_id') is None:
+        return False
+    if super_session_is_current():
+        return True
+    for key in ('super_id', 'super_name', 'super_setup_required', 'super_auth_version'):
+        session.pop(key, None)
+    return False
 def is_school_admin(): return session.get('school_admin_id') is not None
 def current_school_id(): return session.get('school_id')
 
@@ -900,6 +916,7 @@ def super_login():
         clear_login_failures('super', username)
         session['super_id'] = sa.id
         session['super_name'] = sa.username
+        session['super_auth_version'] = sa.auth_version or 0
         setup_required = app.config['SUPER_REQUIRE_2FA'] and not sa.totp_enabled
         session['super_setup_required'] = setup_required
         log_action(None, 'super', sa.username, 'Super admin login')
@@ -2551,7 +2568,9 @@ def super_2fa_enable():
     sa.totp_secret = secret
     sa.totp_recovery = json.dumps([generate_password_hash(c) for c in recovery])
     sa.totp_enabled = True
+    sa.auth_version = (sa.auth_version or 0) + 1
     db.session.commit()
+    session['super_auth_version'] = sa.auth_version
     session.pop('super_setup_required', None)
     log_action(None, 'super', sa.username, 'Enabled two-factor authentication')
     send_alert('STS super-admin 2FA enabled', f'account: {sa.username}')
@@ -2574,7 +2593,9 @@ def super_2fa_disable():
     sa.totp_enabled = False
     sa.totp_secret = None
     sa.totp_recovery = None
+    sa.auth_version = (sa.auth_version or 0) + 1
     db.session.commit()
+    session['super_auth_version'] = sa.auth_version
     if app.config['SUPER_REQUIRE_2FA']:
         session['super_setup_required'] = True
     log_action(None, 'super', sa.username, 'Disabled two-factor authentication')
@@ -2968,6 +2989,7 @@ def init_db():
                 ('totp_secret', 'ALTER TABLE super_admin ADD COLUMN totp_secret VARCHAR(64)'),
                 ('totp_enabled', 'ALTER TABLE super_admin ADD COLUMN totp_enabled BOOLEAN DEFAULT FALSE'),
                 ('totp_recovery', 'ALTER TABLE super_admin ADD COLUMN totp_recovery TEXT'),
+                ('auth_version', 'ALTER TABLE super_admin ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0'),
             ):
                 if column not in existing:
                     with db.engine.begin() as connection:
@@ -3056,6 +3078,7 @@ def init_db():
             if not admin:
                 raise RuntimeError('SUPERADMIN_RESET_PASSWORD target account was not found.')
             admin.set_password(reset_password)
+            admin.auth_version = (admin.auth_version or 0) + 1
             db.session.commit()
             print('Super-admin password rotated from deployment configuration.')
         if not PlatformSettings.query.first():
