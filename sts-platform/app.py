@@ -618,7 +618,9 @@ def send_alert(title, body=''):
         if now - _alert_last_sent.get(title, 0) < 300:
             return False
         _alert_last_sent[title] = now
-    payload = json.dumps({'text': f'{title}\n{body}'.strip()}).encode('utf-8')
+    msg = f'{title}\n{body}'.strip()
+    # Discord webhooks reject a Slack-only "text" body, so send both keys.
+    payload = json.dumps({'text': msg, 'content': msg}).encode('utf-8')
 
     def _post():
         try:
