@@ -2109,8 +2109,13 @@ def parent_register():
         child_name=child_name, child_class=child_class
     )
     parent.set_password(password)
-    db.session.add(parent)
-    db.session.commit()
+    try:
+        db.session.add(parent)
+        db.session.commit()
+    except IntegrityError:
+        # Lost a race against a concurrent registration of the same phone.
+        db.session.rollback()
+        return jsonify({'error': 'Phone number already registered'}), 400
     log_action(school.id, 'system', 'self-register',
                f'Parent {name} self-registered')
     clear_login_failures('parent-register', phone)
@@ -2157,8 +2162,15 @@ def register_school():
 
     admin = SchoolAdmin(school_id=school.id, username=admin_username, role='coordinator')
     admin.set_password(admin_password)
-    db.session.add(admin)
-    db.session.commit()
+    try:
+        db.session.add(admin)
+        db.session.commit()
+    except IntegrityError:
+        # Lost a race against a concurrent registration using the same
+        # school code or admin username (unique constraints).
+        db.session.rollback()
+        record_login_failure('school-register', code)
+        return jsonify({'error': 'That school code or admin username is already taken'}), 400
     log_action(school.id, 'system', 'registration', f'School {name} registered')
     clear_login_failures('school-register', code)
     return jsonify({'success': True, 'school_id': school.id,
@@ -2508,6 +2520,24 @@ def super_2fa_enable():
     data = request.get_json(silent=True) or {}
     secret = str(data.get('secret') or '').strip().upper()
     code = str(data.get('code') or '').strip()
+    # First enrollment must prove control beyond the password: the hosting
+    # environment holds an enrollment token the attacker cannot read. When
+    # SUPER_2FA_ENROLL_TOKEN is not configured we cannot gate, so enrollment
+    # proceeds but alerts loudly.
+    enroll_gate = os.environ.get('SUPER_2FA_ENROLL_TOKEN', '').strip()
+    if enroll_gate:
+        supplied = str(data.get('enroll_token') or '')
+        if not hmac.compare_digest(supplied, enroll_gate):
+            log_action(None, 'super', sa.username,
+                       'Rejected 2FA enrollment (bad enrollment token)')
+            send_alert('STS super-admin 2FA enrollment REJECTED',
+                       f'account: {sa.username} — incorrect enrollment token')
+            return jsonify({'error': 'Enrollment token missing or incorrect. '
+                                     'Set SUPER_2FA_ENROLL_TOKEN in the hosting '
+                                     'environment and supply its value.'}), 403
+    else:
+        send_alert('STS super-admin 2FA enrolled WITHOUT enrollment token',
+                   f'account: {sa.username} — set SUPER_2FA_ENROLL_TOKEN to gate enrollment')
     if not re.fullmatch(r'[A-Z2-7]{24,64}', secret):
         return jsonify({'error': 'Start setup first.'}), 400
     try:

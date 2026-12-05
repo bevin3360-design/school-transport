@@ -1,5 +1,7 @@
 import os
 import unittest
+from pathlib import Path
+from unittest import mock
 
 os.environ['DATABASE_URL'] = 'sqlite:///:memory:'
 
@@ -211,6 +213,54 @@ class ShieldHardeningTests(unittest.TestCase):
             self.assertEqual(self.client.get('/api/super/schools').status_code, 200)
         finally:
             app.config['SUPER_REQUIRE_2FA'] = False
+
+    def test_driver_panel_escapes_parent_fields_in_markup(self):
+        # Regression guard for the assurance-pass XSS finding: API-fed values
+        # must never be interpolated raw into inline JS handlers.
+        template = (Path(__file__).resolve().parents[1] / 'sts-platform'
+                    / 'templates' / 'driver.html').read_text(encoding='utf-8')
+        self.assertNotIn("onclick=\"callParent('${", template)
+        self.assertNotIn("onclick=\"notifyParent('${", template)
+        self.assertIn("js-call-parent", template)
+        self.assertIn("escapeHtml(p.name)", template)
+        self.assertIn("escapeHtml(a.parent_name)", template)
+
+    def test_super_2fa_enrollment_requires_gate_token(self):
+        with app.app_context():
+            sa = SuperAdmin(username='gated-token')
+            sa.set_password('correct-password1')
+            db.session.add(sa)
+            db.session.commit()
+        app.config['SUPER_REQUIRE_2FA'] = True
+        with mock.patch.dict(os.environ, {'SUPER_2FA_ENROLL_TOKEN': 'gate-123'}):
+            try:
+                login = self.client.post('/api/super/login', json={
+                    'username': 'gated-token', 'password': 'correct-password1'})
+                self.assertEqual(login.status_code, 200)
+                setup = self.client.post('/api/super/2fa/setup')
+                self.assertEqual(setup.status_code, 200)
+                secret = setup.json['secret']
+                missing = self.client.post('/api/super/2fa/enable', json={
+                    'secret': secret, 'code': pyotp.TOTP(secret).now()})
+                self.assertEqual(missing.status_code, 403)
+                with app.app_context():
+                    self.assertFalse(
+                        SuperAdmin.query.filter_by(username='gated-token')
+                        .first().totp_enabled)
+                wrong = self.client.post('/api/super/2fa/enable', json={
+                    'secret': secret, 'code': pyotp.TOTP(secret).now(),
+                    'enroll_token': 'nope'})
+                self.assertEqual(wrong.status_code, 403)
+                good = self.client.post('/api/super/2fa/enable', json={
+                    'secret': secret, 'code': pyotp.TOTP(secret).now(),
+                    'enroll_token': 'gate-123'})
+                self.assertEqual(good.status_code, 200)
+                with app.app_context():
+                    self.assertTrue(
+                        SuperAdmin.query.filter_by(username='gated-token')
+                        .first().totp_enabled)
+            finally:
+                app.config['SUPER_REQUIRE_2FA'] = False
 
     def test_gps_cleanup_removes_only_expired_rows(self):
         now = datetime(2026, 12, 4, 12, 0, 0)

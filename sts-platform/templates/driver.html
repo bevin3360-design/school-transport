@@ -179,18 +179,18 @@ function displayParents(parents) {
     html += `
       <div style="background:var(--bg);padding:0.8rem;border-radius:8px;display:flex;justify-content:space-between;align-items:center;">
         <div>
-          <div style="font-weight:600;">${p.name}</div>
+          <div style="font-weight:600;">${escapeHtml(p.name)}</div>
           <div style="font-size:0.85rem;color:var(--muted);">
-            Child: ${p.child_name || 'N/A'} ${p.child_class ? '(' + p.child_class + ')' : ''}
+            Child: ${escapeHtml(p.child_name || 'N/A')} ${p.child_class ? '(' + escapeHtml(p.child_class) + ')' : ''}
           </div>
           ${pickupLocation}
           ${dropoffLocation}
         </div>
         <div style="display:flex;gap:0.5rem;">
-          <button class="btn-primary" onclick="callParent('${p.phone}', '${p.name}')" style="padding:0.4rem 0.8rem;font-size:0.85rem;">
+          <button class="btn-primary js-call-parent" data-phone="${escapeHtml(p.phone)}" data-name="${escapeHtml(p.name)}" style="padding:0.4rem 0.8rem;font-size:0.85rem;">
             📞 Call
           </button>
-          <button class="btn-secondary" onclick="notifyParent('${p.phone}', '${p.name}')" style="padding:0.4rem 0.8rem;font-size:0.85rem;">
+          <button class="btn-secondary js-notify-parent" data-phone="${escapeHtml(p.phone)}" data-name="${escapeHtml(p.name)}" style="padding:0.4rem 0.8rem;font-size:0.85rem;">
             💬 SMS
           </button>
         </div>
@@ -198,7 +198,12 @@ function displayParents(parents) {
   });
 
   html += '</div>';
-  document.getElementById('parents-list').innerHTML = html;
+  const list = document.getElementById('parents-list');
+  list.innerHTML = html;
+  list.querySelectorAll('.js-call-parent').forEach(btn =>
+    btn.addEventListener('click', () => callParent(btn.dataset.phone, btn.dataset.name)));
+  list.querySelectorAll('.js-notify-parent').forEach(btn =>
+    btn.addEventListener('click', () => notifyParent(btn.dataset.phone, btn.dataset.name)));
 }
 
 function escapeHtml(value) {
@@ -250,9 +255,9 @@ function displayAlerts(alerts) {
       <div style="background:var(--sky-light);border-left:4px solid var(--sky);padding:1rem;border-radius:8px;">
         <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:0.5rem;">
           <div>
-            <div style="font-weight:600;">${icon} ${a.parent_name}</div>
+            <div style="font-weight:600;">${icon} ${escapeHtml(a.parent_name)}</div>
             <div style="font-size:0.85rem;color:var(--muted);">
-              ${a.child_name} (${a.child_class})
+              ${escapeHtml(a.child_name)} (${escapeHtml(a.child_class)})
             </div>
           </div>
           <div style="font-size:0.75rem;color:var(--muted);">${timeAgo}</div>
@@ -262,10 +267,10 @@ function displayAlerts(alerts) {
         </div>
         ${location}
         <div style="display:flex;gap:0.5rem;">
-          <button class="btn-primary" onclick="acknowledgeAlert(${a.id})" style="padding:0.4rem 0.8rem;font-size:0.85rem;">
+          <button class="btn-primary" onclick="acknowledgeAlert(${Number(a.id) || 0})" style="padding:0.4rem 0.8rem;font-size:0.85rem;">
             ✓ Acknowledge
           </button>
-          <button class="btn-secondary" onclick="callParent('${a.parent_phone}', '${a.parent_name}')" style="padding:0.4rem 0.8rem;font-size:0.85rem;">
+          <button class="btn-secondary js-call-parent" data-phone="${escapeHtml(a.parent_phone)}" data-name="${escapeHtml(a.parent_name)}" style="padding:0.4rem 0.8rem;font-size:0.85rem;">
             📞 Call
           </button>
         </div>
@@ -273,7 +278,10 @@ function displayAlerts(alerts) {
   });
 
   html += '</div>';
-  document.getElementById('alerts-list').innerHTML = html;
+  const alertsList = document.getElementById('alerts-list');
+  alertsList.innerHTML = html;
+  alertsList.querySelectorAll('.js-call-parent').forEach(btn =>
+    btn.addEventListener('click', () => callParent(btn.dataset.phone, btn.dataset.name)));
 }
 
 async function acknowledgeAlert(alertId) {

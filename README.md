@@ -39,6 +39,7 @@ store identity files in the application database.
 | `STS_COOKIE_SECURE` | `1` or `0` to force secure cookies; defaults to on when hosted. |
 | `RIDE_HAILING_ENABLED` | `1` enables the ride-hailing module; any other value keeps it off. |
 | `SUPER_REQUIRE_2FA` | Defaults to on when hosted: a super-admin login without an enrolled authenticator is restricted to the 2FA setup endpoints until enrolled. `0` restores optional 2FA. |
+| `SUPER_2FA_ENROLL_TOKEN` | When set, first super-admin 2FA enrollment must supply this value as `enroll_token` — a password thief cannot read the hosting environment, so enrollment (and re-enrollment after disable) is gated out-of-band. Without it enrollment still works but fires an alert. Set this on Render before enrolling 2FA. |
 | `GPS_HISTORY_CLEANUP_ENABLED` | Defaults to on when hosted: background thread deletes GPS history older than the retention window every 24 h. `0` disables. |
 | `ALERT_WEBHOOK_URL` | Optional Slack-compatible webhook; when set, unhandled 500s, cleanup failures and 2FA enable/disable events post an alert (deduped 5 min per title). |
 | `DISABLE_PERSISTENT_LOGIN_THROTTLE` | Testing only: `1` keeps the login failure counter in memory instead of persisting it in the `auth_state` table (where it survives restarts). Never set on a hosted deployment. |
