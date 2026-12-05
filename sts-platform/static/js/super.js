@@ -413,9 +413,10 @@ async function startTwoFactorSetup() {
 async function enableTwoFactor() {
   const code = document.getElementById('tfa-enable-code').value.trim();
   if (!code) { tfaMessage('Enter the 6-digit code from your authenticator app.', 'var(--red)'); return; }
+  const enrollToken = document.getElementById('tfa-enroll-token').value.trim();
   const r = await fetch('/api/super/2fa/enable', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ secret: _tfaSecret, code })
+    body: JSON.stringify({ secret: _tfaSecret, code, enroll_token: enrollToken })
   });
   const d = await r.json();
   if (!d.success) { tfaMessage(d.error || 'Could not enable 2FA.', 'var(--red)'); return; }
@@ -424,6 +425,7 @@ async function enableTwoFactor() {
   document.getElementById('tfa-recovery-codes').textContent = d.recovery_codes.join('\n');
   document.getElementById('tfa-recovery-panel').classList.remove('hidden');
   document.getElementById('tfa-enable-code').value = '';
+  document.getElementById('tfa-enroll-token').value = '';
   tfaMessage(d.message, 'var(--success)');
   loadTwoFactorStatus();
 }
