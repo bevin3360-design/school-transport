@@ -1,0 +1,46 @@
+version: "1.1.0"
+project:
+  name: school-transport
+  type: web
+  languages: [python, javascript]
+  environments: [local, production]
+assets:
+  - {name: child location data, class: critical, notes: "location_history table, GPS cleanup daemon, 90-day retention"}
+  - {name: personal contact data, class: critical, notes: "parent/driver/teacher names and phones"}
+  - {name: payment records, class: high, notes: "M-Pesa codes, plans, subscription state"}
+  - {name: secrets, class: critical, notes: "session key, super credentials, enrollment token — env only, never committed"}
+  - {name: audit log, class: high, notes: "AuditLog table, treated as sensitive per v1.1.0 data-protection"}
+scope:
+  read_paths: ["./sts-platform", "./tests", "./scripts", "./docs"]
+  write_paths: ["./sts-platform", "./tests", "./scripts"]
+  test_targets: []
+  forbidden_paths: ["./.env", "./instance", "C:\\Users\\bevin\\backups", "D:\\backups"]
+controls:
+  enhancements:
+    - {id: 1, applicable: true, reason: ""}
+    - {id: 2, applicable: true, reason: ""}
+    - {id: 3, applicable: true, reason: ""}
+    - {id: 4, applicable: true, reason: ""}
+    - {id: 5, applicable: true, reason: ""}
+    - {id: 6, applicable: true, reason: ""}
+    - {id: 7, applicable: true, reason: ""}
+    - {id: 8, applicable: true, reason: ""}
+    - {id: 9, applicable: true, reason: ""}
+    - {id: 10, applicable: true, reason: ""}
+    - {id: 11, applicable: true, reason: ""}
+    - {id: 12, applicable: true, reason: ""}
+    - {id: 13, applicable: true, reason: ""}
+    - {id: 14, applicable: true, reason: ""}
+approvals:
+  risk_owner: "VIN B (project owner)"
+  require_approval_for: [install, network, production, credentials, audit-records, auth-changes]
+retention:
+  - {class: child-location, days: 90}
+  - {class: personal, days: 365}
+  - {class: payment, days: 730}
+compliance_profiles: [kenya-dpa-2019]
+tools:
+  semgrep: "not installed"
+  gitleaks: "not installed"
+  trivy: "not installed"
+  pip-audit: "CI only (GitHub Actions pip-audit job)"
