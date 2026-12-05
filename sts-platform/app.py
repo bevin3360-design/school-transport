@@ -612,10 +612,12 @@ def send_alert(title, body=''):
     """POST a short alert to ALERT_WEBHOOK_URL (Slack-compatible). Never raises."""
     webhook = os.environ.get('ALERT_WEBHOOK_URL', '').strip()
     if not webhook:
+        print('[alert] ALERT_WEBHOOK_URL not configured', flush=True)
         return False
     now = time.time()
     with _alert_lock:
         if now - _alert_last_sent.get(title, 0) < 300:
+            print(f'[alert] suppressed (dedup): {title}', flush=True)
             return False
         _alert_last_sent[title] = now
     msg = f'{title}\n{body}'.strip()
@@ -623,13 +625,20 @@ def send_alert(title, body=''):
     payload = json.dumps({'text': msg, 'content': msg}).encode('utf-8')
 
     def _post():
+        # Never log the webhook URL or str(exc) — both can carry the secret.
         try:
             from urllib.request import Request, urlopen
+            from urllib.error import HTTPError
             req = Request(webhook, data=payload,
                           headers={'Content-Type': 'application/json'})
-            urlopen(req, timeout=5).close()
-        except Exception:
-            pass
+            try:
+                resp = urlopen(req, timeout=5)
+                print(f'[alert] delivered ({resp.status})', flush=True)
+                resp.close()
+            except HTTPError as exc:
+                print(f'[alert] webhook rejected: HTTP {exc.code}', flush=True)
+        except Exception as exc:
+            print(f'[alert] delivery failed: {type(exc).__name__}', flush=True)
 
     threading.Thread(target=_post, daemon=True).start()
     return True
@@ -2603,6 +2612,20 @@ def super_2fa_disable():
     log_action(None, 'super', sa.username, 'Disabled two-factor authentication')
     send_alert('STS super-admin 2FA DISABLED', f'account: {sa.username}')
     return jsonify({'success': True, 'message': 'Two-factor authentication disabled.'})
+
+
+@app.route('/api/super/alert-test', methods=['POST'])
+def super_alert_test():
+    """Verify the operator alert channel end to end (no secrets in the body)."""
+    if not is_super(): return jsonify({'error': 'Unauthorised'}), 403
+    sa = current_super_admin()
+    if not sa: return jsonify({'error': 'Unauthorised'}), 403
+    sent = send_alert('STS alert channel test',
+                      f'requested by: {sa.username}')
+    log_action(None, 'super', sa.username, 'Sent alert channel test')
+    return jsonify({'success': bool(sent),
+                    'message': 'Alert queued. Check the channel (dedup: 5 min per title).'
+                    if sent else 'Alert not sent — see server log line for the reason.'})
 
 # ════════════════════════════════════════
 # SCHOOL ADMIN APIs (scoped to school)
