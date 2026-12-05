@@ -630,7 +630,12 @@ def send_alert(title, body=''):
             from urllib.request import Request, urlopen
             from urllib.error import HTTPError
             req = Request(webhook, data=payload,
-                          headers={'Content-Type': 'application/json'})
+                          headers={'Content-Type': 'application/json',
+                                   # Discord's edge returns 403 to the default
+                                   # Python-urllib User-Agent.
+                                   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; '
+                                   'Win64; x64) AppleWebKit/537.36 (KHTML, like '
+                                   'Gecko) Chrome/120.0 Safari/537.36'})
             try:
                 resp = urlopen(req, timeout=5)
                 print(f'[alert] delivered ({resp.status})', flush=True)
