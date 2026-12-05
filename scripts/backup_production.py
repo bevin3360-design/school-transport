@@ -131,11 +131,13 @@ def gpg_encrypt(gpg, source, target, passphrase, secrets):
         "--s2k-count", "65011712",
         "--output", str(target), str(source),
     ]
-    result = subprocess.run(cmd, input=passphrase + "\n", text=True,
+    # Pass bytes, not text: Windows text mode rewrites "\n" as "\r\n" and that
+    # CRLF silently becomes part of the gpg key, so a typed passphrase fails.
+    result = subprocess.run(cmd, input=(passphrase + "\n").encode("utf-8"),
                             capture_output=True)
     if result.returncode != 0:
-        raise BackupError("gpg encryption failed: "
-                          + scrub(result.stderr.strip(), secrets))
+        raise BackupError("gpg encryption failed: " + scrub(
+            result.stderr.decode("utf-8", "replace").strip(), secrets))
 
 
 def write_checksum(path):

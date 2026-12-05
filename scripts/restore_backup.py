@@ -68,10 +68,13 @@ def decrypt(gpg, archive, target, passphrase):
     cmd = [gpg, "--batch", "--yes", "--quiet", "--pinentry-mode", "loopback",
            "--passphrase-fd", "0", "--decrypt", "--output", str(target),
            str(archive)]
-    result = subprocess.run(cmd, input=passphrase + "\n", text=True,
+    # Bytes, not text mode, so the key matches what backup_production.py writes
+    # and what an operator types at the prompt.
+    result = subprocess.run(cmd, input=(passphrase + "\n").encode("utf-8"),
                             capture_output=True)
     if result.returncode != 0:
-        raise BackupError("decryption failed: " + result.stderr.strip())
+        raise BackupError("decryption failed: "
+                          + result.stderr.decode("utf-8", "replace").strip())
 
 
 def psql_scalar(psql, url_env, query):
